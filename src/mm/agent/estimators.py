@@ -45,11 +45,12 @@ class FillIntensity:
     """
 
     def __init__(self, window_s: float = 300.0, prior_A: float = 1.0, prior_kappa: float = 0.5,
-                 prior_exposure_s: float = 5.0) -> None:
+                 prior_exposure_s: float = 5.0, min_exposure_s: float = 2.0) -> None:
         self.window_s = window_s
         self.prior_A = prior_A
         self.prior_kappa = prior_kappa
         self.prior_exposure_s = prior_exposure_s
+        self.min_exposure_s = min_exposure_s
         self._exposure: dict[int, float] = {}
         self._fills: dict[int, float] = {}
         self._last_ns = 0
@@ -80,7 +81,7 @@ class FillIntensity:
     def params(self) -> tuple[float, float]:
         points = []
         for delta, exposure in self._exposure.items():
-            if exposure <= 0:
+            if exposure < self.min_exposure_s:  # too little data: it would only echo the prior
                 continue
             prior_rate = self.prior_A * math.exp(-self.prior_kappa * delta)
             weight = exposure + self.prior_exposure_s

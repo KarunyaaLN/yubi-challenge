@@ -7,10 +7,12 @@ from functools import partial
 
 from mm.core.types import (
     Accepted, Action, BookTop, CancelAll, Cancelled, CancelOrder, Event, Fill, Filled,
-    Order, PlaceOrder, Rejected, RejectReason, TradePrint,
+    Order, PlaceOrder, Rejected, RejectReason, Side, TradePrint,
 )
 from mm.exchange.order_book import OrderBook
 from mm.sim.clock import Clock
+
+DEPTH_LEVELS = 5
 
 
 @dataclass(frozen=True)
@@ -41,7 +43,7 @@ class Exchange:
         self._top_listeners: list[Callable[[BookTop], None]] = []
         self._next_order_id = 0
         self._owner_of: dict[int, str] = {}
-        self._last_top: tuple[int | None, int | None, int, int] = (None, None, 0, 0)
+        self._last_top: tuple[tuple, tuple] = ((), ())
 
     def register(
         self, pid: str, latency_ns: int, on_event: Callable[[Event], None], subscribe: bool = True
@@ -114,17 +116,14 @@ class Exchange:
             self._deliver(pid, Cancelled(now, order_id, taker_remaining))
 
     def _publish_top(self) -> None:
-        book = self.book
-        bid, ask = book.best_bid(), book.best_ask()
-        top = (
-            bid, ask,
-            book.size_at(1, bid) if bid is not None else 0,
-            book.size_at(-1, ask) if ask is not None else 0,
-        )
-        if top == self._last_top:
+        bids = tuple(self.book.depth(Side.BUY, DEPTH_LEVELS))
+        asks = tuple(self.book.depth(Side.SELL, DEPTH_LEVELS))
+        if (bids, asks) == self._last_top:
             return
-        self._last_top = top
-        event = BookTop(self.clock.now_ns, *top)
+        self._last_top = (bids, asks)
+        bid, bid_size = bids[0] if bids else (None, 0)
+        ask, ask_size = asks[0] if asks else (None, 0)
+        event = BookTop(self.clock.now_ns, bid, ask, bid_size, ask_size, bids, asks)
         for listener in self._top_listeners:
             listener(event)
         self._broadcast(event)

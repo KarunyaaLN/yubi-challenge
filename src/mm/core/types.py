@@ -86,6 +86,8 @@ class BookTop:
     best_ask: int | None
     bid_size: int
     ask_size: int
+    bids: tuple[tuple[int, int], ...] = ()  # top levels as (price, size), best first
+    asks: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

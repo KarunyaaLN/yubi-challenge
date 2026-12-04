@@ -99,3 +99,17 @@ def test_jump_detector_flags_large_move_only():
     assert not det.update(S // 10, 101.0, 1.0)
     assert det.update(S // 5, 112.0, 1.0)
     assert not det.update(10 * S, 112.0, 1.0)
+
+
+def test_fill_intensity_slope_not_pinned_by_barely_visited_buckets():
+    """Regression: near-empty distance buckets used to sit exactly on the prior curve and,
+    being far out, dictated the fitted slope."""
+    fit = FillIntensity(window_s=1e9)
+    for delta in (0, 1, 2, 3, 4):
+        fit.record_exposure(0, Side.BUY, delta, 100 * S)
+        for _ in range(round(100 * 2.0 * math.exp(-0.15 * delta))):
+            fit.record_fill(0, Side.BUY, delta)
+    for delta in (8, 10, 14, 20):  # a few milliseconds each
+        fit.record_exposure(0, Side.BUY, delta, S // 100)
+    _, kappa = fit.params()
+    assert abs(kappa - 0.15) < 0.05

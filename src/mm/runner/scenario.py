@@ -11,12 +11,14 @@ from pathlib import Path
 import numpy as np
 
 from mm.accounting.ledger import Ledger
+from mm.agent.interface import SimAdapter
 from mm.core.types import BookTop, Fill
 from mm.exchange.engine import Exchange, FeeSchedule
 from mm.market.fundamental import FundamentalPath, RegimeParams, sample_regime
 from mm.market.participants import (
     BackgroundLP, InformedTrader, LatencySniper, MomentumTrader, NoiseTrader, SimContext,
 )
+from mm.risk.gate import RiskGate
 from mm.risk.limits import RiskLimits
 from mm.sim.clock import Clock
 
@@ -130,7 +132,21 @@ def run_scenario(cfg: ScenarioConfig, strategies: dict[str, Callable]) -> RunRes
             cls(pid, latency_ns, np.random.default_rng(next(streams)), **extra).start(ctx)
             result.kinds[pid] = kind
 
+    adapters = []
+    for pid, factory in strategies.items():
+        adapters.append(SimAdapter(
+            pid, exchange, ledger, factory(cfg.risk), RiskGate(cfg.risk), clock,
+            latency_ns=cfg.mm_latency_ns, end_ns=duration_ns,
+        ))
+        result.kinds[pid] = "mm"
+
     clock.run_until(duration_ns)
+
+    for adapter in adapters:
+        result.quotes[adapter.pid] = adapter.quotes
+        result.gate_stats[adapter.pid] = adapter.gate.rejections
+        result.killed[adapter.pid] = adapter.gate.killed
+        result.decision_ns[adapter.pid] = adapter.decision_ns
 
     result.events = clock.events_processed
     digest = hashlib.sha256()
