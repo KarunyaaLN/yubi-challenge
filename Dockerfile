@@ -12,4 +12,5 @@ COPY src ./src
 COPY tests ./tests
 
 # Tests first (invariants must hold), then the sample benchmark and report.
-CMD ["sh", "-c", "pytest -q -p no:cacheprovider && python -m mm all --budget-s 60 --out /app/out"]
+# MM_START_EPOCH lets the benchmark subtract time spent on tests: total stays under ~150 s.
+CMD ["sh", "-c", "export MM_START_EPOCH=$(date +%s) && pytest -q -p no:cacheprovider && python -m mm all --budget-s 150 --out /app/out"]

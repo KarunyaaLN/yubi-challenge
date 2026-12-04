@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import platform
 import time
 from dataclasses import asdict, replace
@@ -44,17 +45,26 @@ def _full(seeds: int, duration: float, out: Path) -> None:
     print(f"\nperformance: {perf}\nreport: {path}")
 
 
+def remaining_budget(budget_s: float, floor_s: float = 10.0) -> float:
+    """Budget left once time already spent since MM_START_EPOCH (set by the container) is
+    subtracted, so the whole one-command run stays inside its limit."""
+    started = os.environ.get("MM_START_EPOCH")
+    if not started:
+        return budget_s
+    return max(budget_s - (time.time() - float(started)), floor_s)
+
+
 def _fit_budget(budget_s: float, duration: float) -> tuple[int, float]:
     """Time a short calibration pass and size the sweep to the wall-clock budget."""
     started = time.perf_counter()
-    run_sweep(list(PRESETS), [0], 5, KEYS)
-    run_tournament(list(PRESETS), [0], 5, KEYS)
-    per_sim_second = (time.perf_counter() - started) / 5
+    run_sweep(list(PRESETS), [0], 2, KEYS)
+    run_tournament(list(PRESETS), [0], 2, KEYS)
+    per_sim_second = (time.perf_counter() - started) / 2
     available = max(budget_s - (time.perf_counter() - started), 1.0) * 0.7
     seeds = int(available / (per_sim_second * duration))
     if seeds >= 3:
         return min(seeds, 30), duration
-    return 3, max(5.0, available / (3 * per_sim_second))
+    return 3, max(2.0, available / (3 * per_sim_second))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -94,6 +104,6 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "bench":
         _full(args.seeds, args.duration, args.out)
     else:
-        seeds, duration = _fit_budget(args.budget_s, args.duration)
+        seeds, duration = _fit_budget(remaining_budget(args.budget_s), args.duration)
         _full(seeds, duration, args.out)
     return 0

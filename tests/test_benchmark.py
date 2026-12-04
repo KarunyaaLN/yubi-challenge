@@ -25,8 +25,8 @@ def test_sweep_tournament_and_report(tmp_path):
 
 def test_cli_all_respects_budget(tmp_path, capsys):
     started = time.perf_counter()
-    assert main(["all", "--budget-s", "20", "--out", str(tmp_path)]) == 0
-    assert time.perf_counter() - started < 40
+    assert main(["all", "--budget-s", "8", "--out", str(tmp_path)]) == 0
+    assert time.perf_counter() - started < 16
     out = capsys.readouterr().out
     assert "report.html" in out and "glft_tox" in out
 
@@ -35,3 +35,14 @@ def test_cli_run_single_scenario(capsys):
     assert main(["run", "--scenario", "configs/calm.toml", "--strategy", "fixed",
                  "--duration", "10"]) == 0
     assert "pnl_ticks" in capsys.readouterr().out
+
+
+def test_budget_counts_time_already_spent(monkeypatch):
+    """The container passes its start time, so time spent in tests reduces the benchmark."""
+    from mm.cli import remaining_budget
+    monkeypatch.setenv("MM_START_EPOCH", str(time.time() - 100))
+    assert 45 <= remaining_budget(150) <= 50
+    monkeypatch.setenv("MM_START_EPOCH", str(time.time() - 1000))
+    assert remaining_budget(150) == 10  # floor: still produce a small report
+    monkeypatch.delenv("MM_START_EPOCH")
+    assert remaining_budget(150) == 150
