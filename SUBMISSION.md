@@ -24,7 +24,7 @@ CLI (`run`, `bench`, `tournament`, `all`) and a self-contained `report.html`: le
 
 **Adverse selection.** A fill is adverse if the mid moves against it by more than σ√τ within τ=1 s. A Beta posterior α, decaying per fill and over time, floors the half-spread at α × mean adverse move; above 0.6 only inventory-reducing quotes remain.
 
-**Components.** Fair value is microprice plus a learned order-flow-imbalance term. Order book: dict of FIFO deques plus a sorted price list (O(1) best price, lazy O(1) cancel). Heap-based event clock with sequence tie-breaks gives determinism. Integer ticks and sub-ticks make accounting exact. Python and numpy suffice for the run budget.
+**Components.** Fair value is microprice plus a learned order-flow-imbalance term. Order book: dict of FIFO deques plus a sorted price list (O(1) best price and order cancel; adding or removing a price level is O(levels), small here). Heap-based event clock with sequence tie-breaks gives determinism. Integer ticks and sub-ticks make accounting exact. Python and numpy suffice for the run budget.
 
 ## 5. Invariants, Concurrency & Edge Conditions
 - Position plus all live buy quantity never exceeds the cap (mirror for sells), counting in-flight orders and unconfirmed cancels.
@@ -40,16 +40,16 @@ CLI (`run`, `bench`, `tournament`, `all`) and a self-contained `report.html`: le
 
 | Strategy | PnL | Max drawdown | Peak inventory | Trending PnL |
 |---|---|---|---|---|
-| Ours | 931 | 289 | 21 | 1046 |
-| No toxicity/OFI | 872 | 392 | 24 | 1001 |
-| Penny jumper | 889 | 462 | 43 | 408 |
-| Fixed spread | 840 | 503 | 42 | 243 |
+| Ours | 955 | 192 | 21 | 1097 |
+| No toxicity/OFI | 973 | 233 | 24 | 1019 |
+| Penny jumper | 885 | 466 | 43 | 408 |
+| Fixed spread | 862 | 473 | 43 | 245 |
 
-**Head-to-head, one book** (mean, 95% CI): no-toxicity −71 (−95, −47); ours −79 (−110, −48); fixed −296 (−427, −165); penny −447 (−625, −268).
+**Head-to-head, one book** (mean, 95% CI): no-toxicity −45 (−84, −6); ours −74 (−106, −41); fixed −355 (−518, −191); penny −450 (−625, −275).
 
-Engine: ~84k events/s; decision latency p50 4 µs, p99 38 µs.
+Engine: ~55k events/s; strategy decision latency p50 10 µs, p99 53 µs (strategy only, excluding gate and adapter). Sharpe and drawdown are marked to the exchange mid; PnL to true value.
 
-**Honest reading:** we cut drawdown and inventory sharply and lead the solo average, but trail a simple baseline in calm, volatile, toxic and flash-crash solo runs. Four makers sharing the flow all lose on average. The toxicity layer is not measurably better head-to-head, and α tracks the true informed share only weakly.
+**Honest reading:** the GLFT agents have under half the drawdown and inventory of the baselines and beat them on solo average, mostly in trending and thin markets. Simple baselines still earn more in calm, toxic and flash-crash solo runs. Ours has the lowest drawdown, but the toxicity/OFI layer does not raise PnL: the plain GLFT ablation is slightly ahead solo and head-to-head, and α tracks the true informed share only weakly. Four makers sharing the flow all lose on average.
 
 ## 7. Trade-Offs & Scalability Limits
 - Python favours clarity over latency; the book and matching are the candidates for Rust.
