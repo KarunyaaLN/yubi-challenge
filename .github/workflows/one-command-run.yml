@@ -1,0 +1,26 @@
+name: one-command run
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run exactly as the README says, within 180 s
+        run: |
+          start=$(date +%s)
+          docker build -t yubi-mm .
+          docker run --rm -v "$PWD/out:/app/out" yubi-mm
+          elapsed=$(( $(date +%s) - start ))
+          echo "one-command wall time: ${elapsed}s" | tee -a "$GITHUB_STEP_SUMMARY"
+          test -s out/report.html && test -s out/metrics.json
+          test "$elapsed" -le 180
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-report
+          path: out/
