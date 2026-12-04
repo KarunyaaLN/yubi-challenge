@@ -2,7 +2,7 @@ from mm.agent.baselines import STRATEGIES
 from mm.agent.interface import MarketState, SimAdapter
 from mm.agent.market_maker import MarketMaker, MMConfig
 from mm.accounting.ledger import Ledger
-from mm.core.types import PlaceOrder, Side, Timer
+from mm.core.types import CancelOrder, Filled, PlaceOrder, Side, Timer
 from mm.exchange.engine import Exchange, FeeSchedule
 from mm.risk.gate import RiskGate
 from mm.risk.limits import RiskLimits
@@ -97,3 +97,107 @@ def test_run_with_agent_is_deterministic():
     b = run_scenario(cfg, {"mm": STRATEGIES["glft_tox"]})
     assert a.fill_log_hash == b.fill_log_hash
     assert a.decision_ns["mm"] and "mm" in a.gate_stats
+
+
+class _Mutator:
+    """Hostile strategy: zeroes the live orders it is shown, then keeps bidding."""
+    timer_ns = 100_000_000
+
+    def on_event(self, event, state):
+        return []
+
+    def on_timer(self, state):
+        for order in state.live_orders:
+            try:
+                order.remaining = 0
+            except AttributeError:
+                pass
+        if state.ref_mid is None:
+            return []
+        return [PlaceOrder(Side.BUY, int(state.ref_mid) + 20, 10, post_only=False)]
+
+
+def test_strategy_cannot_breach_cap_by_mutating_its_view():
+    r = run_scenario(preset_config("trending", seed=1, duration_s=30), {"x": lambda limits: _Mutator()})
+    assert max(abs(p) for _, p in positions_over_time(r, "x")) <= LIMITS.q_max
+
+
+def _adapter_world(strategy):
+    clock = Clock()
+    exchange, ledger = Exchange(clock, FeeSchedule()), Ledger(FeeSchedule())
+    exchange.add_fill_listener(ledger.on_fill)
+    adapter = SimAdapter("mm", exchange, ledger, strategy, RiskGate(LIMITS), clock,
+                         latency_ns=1_000_000, end_ns=600 * S)
+    exchange.register("lp", 1000, lambda e: None)
+    exchange.register("taker", 1000, lambda e: None)
+    return clock, exchange, adapter
+
+
+def test_stops_quoting_when_external_book_empties_and_resumes():
+    clock, exchange, _ = _adapter_world(MarketMaker(MMConfig(), LIMITS))
+    ids = [exchange.send("lp", PlaceOrder(Side.BUY, 9990, 5)),
+           exchange.send("lp", PlaceOrder(Side.SELL, 10010, 5))]
+    clock.run_until(5 * S)
+    assert exchange.book.open_orders("mm")
+    for oid in ids:
+        exchange.send("lp", CancelOrder(oid))
+    for k in range(40):  # a taker keeps lifting whatever is offered
+        clock.run_until((6 + k) * S)
+        ask = exchange.book.best_ask()
+        if ask is not None:
+            exchange.send("taker", PlaceOrder(Side.BUY, ask, 5, post_only=False, ioc=True))
+    clock.run_until(50 * S)
+    assert exchange.book.open_orders("mm") == []
+    exchange.send("lp", PlaceOrder(Side.BUY, 9990, 5))
+    exchange.send("lp", PlaceOrder(Side.SELL, 10010, 5))
+    clock.run_until(52 * S)
+    mine = exchange.book.open_orders("mm")
+    assert Side.BUY in {o.side for o in mine}  # short after the lifts: the reducing side returns
+    assert all(o.price < 10010 for o in mine if o.side is Side.BUY)  # passive vs external ask
+    assert all(o.price > 9990 for o in mine if o.side is Side.SELL)
+
+
+class _Recorder:
+    timer_ns = 100_000  # looks often enough to land inside the 1 ms reporting delay
+
+    def __init__(self):
+        self.position_seen, self.filled = [], 0
+
+    def on_event(self, event, state):
+        if isinstance(event, Filled):
+            self.filled += int(event.side) * event.fill.qty
+        self.position_seen.append((state.position, self.filled))
+        return []
+
+    def on_timer(self, state):
+        self.position_seen.append((state.position, self.filled))
+        return [] if state.live_orders else [PlaceOrder(Side.SELL, 10005, 5)]
+
+
+def test_position_only_reflects_fills_already_reported():
+    rec = _Recorder()
+    clock, exchange, _ = _adapter_world(rec)
+    exchange.send("lp", PlaceOrder(Side.BUY, 9990, 5))
+    exchange.send("lp", PlaceOrder(Side.SELL, 10010, 5))
+    clock.run_until(1 * S)
+    exchange.send("taker", PlaceOrder(Side.BUY, 10005, 3, post_only=False, ioc=True))
+    clock.run_until(2 * S)
+    assert rec.filled == -3
+    assert all(pos == seen for pos, seen in rec.position_seen)
+
+
+def test_losing_the_reference_does_not_trip_the_kill_switch():
+    clock, exchange, adapter = _adapter_world(MarketMaker(MMConfig(), LIMITS))
+    ids = [exchange.send("lp", PlaceOrder(Side.BUY, 9990, 5)),
+           exchange.send("lp", PlaceOrder(Side.SELL, 10010, 5))]
+    clock.run_until(5 * S)
+    exchange.send("taker", PlaceOrder(Side.BUY, 10009, 5, post_only=False, ioc=True))
+    clock.run_until(6 * S)
+    assert adapter.position < 0
+    for oid in ids:
+        exchange.send("lp", CancelOrder(oid))
+    clock.run_until(30 * S)
+    exchange.send("lp", PlaceOrder(Side.BUY, 9990, 5))
+    exchange.send("lp", PlaceOrder(Side.SELL, 10010, 5))
+    clock.run_until(32 * S)
+    assert not adapter.gate.killed
