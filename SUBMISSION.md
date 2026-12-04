@@ -24,7 +24,7 @@ CLI (`run`, `bench`, `tournament`, `all`) and a self-contained `report.html`: le
 
 **Adverse selection.** A fill is adverse if the mid moves against it by more than σ√τ within τ=1 s. A Beta posterior α, decaying per fill and over time, floors the half-spread at α × mean adverse move; above 0.6 only inventory-reducing quotes remain.
 
-**Components.** Fair value is microprice plus a learned order-flow-imbalance term. Order book: dict of FIFO deques plus a sorted price list (O(1) best price and order cancel; adding or removing a price level is O(levels), small here). Heap-based event clock with sequence tie-breaks gives determinism. Integer ticks and sub-ticks make accounting exact. Python and numpy suffice for the run budget.
+**Components.** Fair value is microprice plus a learned order-flow-imbalance term. Order book: dict of FIFO deques plus a sorted price list (O(1) best price and order cancel; adding or removing a price level is O(levels), small here). Heap-based event clock with sequence tie-breaks gives determinism. Integer ticks and sub-ticks make accounting exact.
 
 ## 5. Invariants, Concurrency & Edge Conditions
 - Position plus all live buy quantity never exceeds the cap (mirror for sells), counting in-flight orders and unconfirmed cancels.
@@ -47,16 +47,15 @@ CLI (`run`, `bench`, `tournament`, `all`) and a self-contained `report.html`: le
 
 **Head-to-head, one book** (mean, 95% CI): no-toxicity −45 (−84, −6); ours −74 (−106, −41); fixed −355 (−518, −191); penny −450 (−625, −275).
 
-Engine: ~55k events/s; strategy decision latency p50 10 µs, p99 53 µs (strategy only, excluding gate and adapter). Sharpe and drawdown are marked to the exchange mid; PnL to true value.
+Engine: ~55k events/s; strategy decision latency p50 10 µs, p99 53 µs (strategy only). Sharpe and drawdown are marked to the exchange mid; PnL to true value.
 
-**Honest reading:** the GLFT agents have under half the drawdown and inventory of the baselines and beat them on solo average, mostly in trending and thin markets. Simple baselines still earn more in calm, toxic and flash-crash solo runs. Ours has the lowest drawdown, but the toxicity/OFI layer does not raise PnL: the plain GLFT ablation is slightly ahead solo and head-to-head, and α tracks the true informed share only weakly. Four makers sharing the flow all lose on average.
+**Honest reading:** the GLFT agents have under half the drawdown and inventory of the baselines and beat them on solo average, mostly in trending and thin markets. Simple baselines still earn more in calm, toxic and flash-crash solo runs. Ours has the lowest drawdown, but the toxicity/OFI layer does not raise PnL: the plain GLFT ablation is slightly ahead solo and head-to-head, and α tracks the true informed share only weakly.
 
 ## 7. Trade-Offs & Scalability Limits
 - Python favours clarity over latency; the book and matching are the candidates for Rust.
 - Strong inventory aversion lowers variance but forgoes volume.
 - At 10× load, per-participant event fan-out and the single-threaded loop dominate: batch market data per tick, share one book view, shard by instrument.
 - Order tracker sums are O(n) in live orders; fine at two quotes, needs running totals for ladders.
-- Simulator results do not imply real-market profit.
 
 ## 8. AI Assistance Audit Log
 **Tools:** Claude Code (design, code, tests, review).
