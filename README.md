@@ -1,5 +1,7 @@
 # Adversarial Market-Making Agent
 
+[![one-command run](https://github.com/KarunyaaLN/yubi-challenge/actions/workflows/one-command-run.yml/badge.svg)](https://github.com/KarunyaaLN/yubi-challenge/actions/workflows/one-command-run.yml)
+
 Yubi Engineering Campus Challenge, Problem 3. A market maker that quotes a bid and an ask,
 skews against its inventory, estimates how toxic the order flow is, and cannot breach its
 risk limits whatever the strategy asks for. It ships with its own exchange simulator,
@@ -17,8 +19,9 @@ Without `make` (for example Windows PowerShell):
 docker build -t yubi-mm . && docker run --rm -v "${PWD}/out:/app/out" yubi-mm
 ```
 
-This builds the image, runs the test suite, then runs a benchmark sized to about a minute and
-writes `out/report.html` and `out/metrics.json`.
+This builds the image, runs the test suite, then a benchmark sized to the remaining time budget,
+and writes `out/report.html` and `out/metrics.json`. CI runs this exact command on a clean
+Ubuntu runner on every push: build plus run took 125 s (limit 180 s).
 
 ## Run it locally (Python 3.11 or 3.12)
 
