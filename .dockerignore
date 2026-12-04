@@ -1,0 +1,7 @@
+.git
+.venv
+.superpowers
+out
+**/__pycache__
+.pytest_cache
+.hypothesis
