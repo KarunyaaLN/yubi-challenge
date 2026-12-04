@@ -1,0 +1,4 @@
+# Scenario preset: flash_crash. Regime parameters are drawn per seed from fundamental.PRESETS.
+preset = "flash_crash"
+seed = 0
+duration_s = 120.0

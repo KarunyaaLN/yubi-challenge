@@ -28,6 +28,7 @@ class FeeSchedule:
 class _Participant:
     latency_ns: int
     on_event: Callable[[Event], None]
+    subscribe: bool = True  # receives public BookTop / TradePrint events
 
 
 class Exchange:
@@ -42,10 +43,12 @@ class Exchange:
         self._owner_of: dict[int, str] = {}
         self._last_top: tuple[int | None, int | None, int, int] = (None, None, 0, 0)
 
-    def register(self, pid: str, latency_ns: int, on_event: Callable[[Event], None]) -> None:
+    def register(
+        self, pid: str, latency_ns: int, on_event: Callable[[Event], None], subscribe: bool = True
+    ) -> None:
         if pid in self._participants:
             raise ValueError(f"duplicate participant {pid}")
-        self._participants[pid] = _Participant(latency_ns, on_event)
+        self._participants[pid] = _Participant(latency_ns, on_event, subscribe)
 
     def add_fill_listener(self, fn: Callable[[Fill], None]) -> None:
         self._fill_listeners.append(fn)
@@ -127,8 +130,9 @@ class Exchange:
         self._broadcast(event)
 
     def _broadcast(self, event: Event) -> None:
-        for pid in self._participants:
-            self._deliver(pid, event)
+        for pid, participant in self._participants.items():
+            if participant.subscribe:
+                self._deliver(pid, event)
 
     def _deliver(self, pid: str, event: Event) -> None:
         participant = self._participants[pid]

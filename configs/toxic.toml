@@ -1,0 +1,4 @@
+# Scenario preset: toxic. Regime parameters are drawn per seed from fundamental.PRESETS.
+preset = "toxic"
+seed = 0
+duration_s = 120.0
