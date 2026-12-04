@@ -1,0 +1,67 @@
+"""Own-order bookkeeping. In-flight orders and unconfirmed cancels count as live."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from mm.core.types import (
+    Cancelled, CancelOrder, Event, Filled, PlaceOrder, Rejected, RejectReason, Side,
+)
+
+
+@dataclass(slots=True)
+class LiveOrder:
+    order_id: int
+    side: Side
+    price: int
+    remaining: int
+    sent_ns: int
+    cancel_pending: bool = False
+
+
+class OrderTracker:
+    def __init__(self) -> None:
+        self.orders: dict[int, LiveOrder] = {}
+
+    def on_sent(self, order_id: int, place: PlaceOrder, t_ns: int) -> None:
+        self.orders[order_id] = LiveOrder(order_id, place.side, place.price, place.qty, t_ns)
+
+    def on_cancel_sent(self, order_id: int) -> None:
+        if order_id in self.orders:
+            self.orders[order_id].cancel_pending = True
+
+    def on_event(self, event: Event) -> None:
+        if isinstance(event, (Rejected, Cancelled)):
+            self.orders.pop(event.order_id, None)
+        elif isinstance(event, Filled):
+            for order_id in (event.fill.maker_order_id, event.fill.taker_order_id):
+                order = self.orders.get(order_id)
+                if order is not None:
+                    order.remaining = min(order.remaining, event.remaining)
+                    if order.remaining <= 0:
+                        del self.orders[order_id]
+
+    def open_qty(self, side: Side) -> int:
+        return sum(o.remaining for o in self.orders.values() if o.side is side)
+
+    @property
+    def open_buy_qty(self) -> int:
+        return self.open_qty(Side.BUY)
+
+    @property
+    def open_sell_qty(self) -> int:
+        return self.open_qty(Side.SELL)
+
+    @property
+    def open_count(self) -> int:
+        return len(self.orders)
+
+    @property
+    def own_best_bid(self) -> int | None:
+        return max((o.price for o in self.orders.values() if o.side is Side.BUY), default=None)
+
+    @property
+    def own_best_ask(self) -> int | None:
+        return min((o.price for o in self.orders.values() if o.side is Side.SELL), default=None)
+
+    def live_ids(self) -> list[int]:
+        return list(self.orders)
