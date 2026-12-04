@@ -63,6 +63,8 @@ class SimAdapter:
         self.tracker = OrderTracker()
         self.quotes: list[tuple[int, int | None, int | None]] = []
         self.decision_ns: list[int] = []
+        self.submitted_qty = 0
+        self.alpha_samples: list[float] = []  # for calibration reports only
         self._accepted: set[int] = set()
         self._top: BookTop | None = None
         self._market: tuple[int | None, int | None, int, int] = (None, None, 0, 0)
@@ -115,6 +117,7 @@ class SimAdapter:
             order_id = self.exchange.send(self.pid, action)
             if isinstance(action, PlaceOrder):
                 self.tracker.on_sent(order_id, action, self.clock.now_ns)
+                self.submitted_qty += action.qty
             elif isinstance(action, CancelOrder):
                 self.tracker.on_cancel_sent(action.order_id)
             elif isinstance(action, CancelAll):
@@ -144,6 +147,9 @@ class SimAdapter:
         self.decision_ns.append(perf_counter_ns() - started)
         self.submit(actions)
         self.quotes.append((state.now_ns, self.tracker.own_best_bid, self.tracker.own_best_ask))
+        toxicity = getattr(self.strategy, "toxicity", None)
+        if toxicity is not None and getattr(self.strategy, "cfg").use_toxicity:
+            self.alpha_samples.append(toxicity.alpha)
         next_ns = self.clock.now_ns + self.strategy.timer_ns
         if next_ns <= self.end_ns:
             self.clock.schedule(next_ns, self._on_timer)

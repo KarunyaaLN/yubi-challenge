@@ -1,0 +1,99 @@
+"""Command line: run one scenario, benchmark, tournament, or everything within a budget."""
+from __future__ import annotations
+
+import argparse
+import platform
+import time
+from dataclasses import asdict, replace
+from pathlib import Path
+
+from mm.agent.baselines import STRATEGIES
+from mm.analytics.metrics import compute_metrics, latency_percentiles
+from mm.analytics.report import write_report
+from mm.market.fundamental import PRESETS
+from mm.runner.benchmark import leaderboard, run_sweep, run_tournament
+from mm.runner.scenario import load_scenario, run_scenario
+
+KEYS = list(STRATEGIES)
+FIRST_SEED = 1000  # benchmark seeds are disjoint from every seed used while developing
+
+
+def _print_board(tour) -> None:
+    print(f"{'strategy':12}{'mean PnL':>10}{'95% CI':>20}{'Sharpe/h':>10}")
+    for r in leaderboard(tour):
+        interval = f"{r['ci_low']:.0f}..{r['ci_high']:.0f}"
+        print(f"{r['strategy']:12}{r['mean_pnl']:>10.0f}{interval:>20}{r['mean_sharpe']:>10.1f}")
+
+
+def _full(seeds: int, duration: float, out: Path) -> None:
+    seed_list = list(range(FIRST_SEED, FIRST_SEED + seeds))
+    presets = list(PRESETS)
+    started = time.perf_counter()
+    sweep = run_sweep(presets, seed_list, duration, KEYS)
+    sweep_s = time.perf_counter() - started
+    tour = run_tournament(presets, seed_list, duration, KEYS)
+    perf = {
+        "python": platform.python_version(),
+        "machine": f"{platform.system()} {platform.machine()}",
+        "events_per_s": round(sweep.events / sweep_s),
+        **{k: round(v, 1) for k, v in latency_percentiles(sweep.decision_ns).items()},
+    }
+    path = write_report(sweep, tour, perf, out)
+    print(f"\nTournament ({seeds} seeds x {len(presets)} regimes, {duration:.0f}s each):")
+    _print_board(tour)
+    print(f"\nperformance: {perf}\nreport: {path}")
+
+
+def _fit_budget(budget_s: float, duration: float) -> tuple[int, float]:
+    """Time a short calibration pass and size the sweep to the wall-clock budget."""
+    started = time.perf_counter()
+    run_sweep(list(PRESETS), [0], 5, KEYS)
+    run_tournament(list(PRESETS), [0], 5, KEYS)
+    per_sim_second = (time.perf_counter() - started) / 5
+    available = max(budget_s - (time.perf_counter() - started), 1.0) * 0.7
+    seeds = int(available / (per_sim_second * duration))
+    if seeds >= 3:
+        return min(seeds, 30), duration
+    return 3, max(5.0, available / (3 * per_sim_second))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="mm", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    one = sub.add_parser("run", help="one scenario, one strategy")
+    one.add_argument("--scenario", type=Path, required=True)
+    one.add_argument("--strategy", choices=KEYS, default="glft_tox")
+    one.add_argument("--duration", type=float)
+    one.add_argument("--seed", type=int)
+    bench = sub.add_parser("bench", help="full sweep and tournament with a fixed size")
+    bench.add_argument("--seeds", type=int, default=20)
+    bench.add_argument("--duration", type=float, default=120.0)
+    everything = sub.add_parser("all", help="sweep and tournament sized to a time budget")
+    everything.add_argument("--budget-s", type=float, default=120.0)
+    everything.add_argument("--duration", type=float, default=60.0)
+    tour = sub.add_parser("tournament", help="all strategies in one book")
+    tour.add_argument("--seeds", type=int, default=10)
+    tour.add_argument("--duration", type=float, default=60.0)
+    for p in (bench, everything):
+        p.add_argument("--out", type=Path, default=Path("out"))
+    args = parser.parse_args(argv)
+
+    if args.command == "run":
+        cfg = load_scenario(args.scenario)
+        if args.duration is not None:
+            cfg = replace(cfg, duration_s=args.duration)
+        if args.seed is not None:
+            cfg = replace(cfg, seed=args.seed)
+        result = run_scenario(cfg, {args.strategy: STRATEGIES[args.strategy]})
+        for name, value in asdict(compute_metrics(result, args.strategy)).items():
+            print(f"{name}: {value}")
+        print(f"fill_log_hash: {result.fill_log_hash}")
+    elif args.command == "tournament":
+        seeds = list(range(FIRST_SEED, FIRST_SEED + args.seeds))
+        _print_board(run_tournament(list(PRESETS), seeds, args.duration, KEYS))
+    elif args.command == "bench":
+        _full(args.seeds, args.duration, args.out)
+    else:
+        seeds, duration = _fit_budget(args.budget_s, args.duration)
+        _full(seeds, duration, args.out)
+    return 0

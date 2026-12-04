@@ -1,0 +1,70 @@
+"""Benchmark sweeps (each strategy alone) and tournament mode (all in one book)."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from mm.agent.baselines import STRATEGIES
+from mm.analytics.metrics import Metrics, compute_metrics, inventory_path, mean_ci
+from mm.runner.scenario import preset_config, run_scenario
+
+
+@dataclass
+class SweepResult:
+    presets: list[str]
+    seeds: list[int]
+    duration_s: float
+    table: dict[str, dict[str, list[Metrics]]]  # strategy -> preset -> per seed
+    inventory_example: dict[str, list[tuple[int, int]]] = field(default_factory=dict)
+    decision_ns: list[int] = field(default_factory=list)
+    events: int = 0
+
+
+@dataclass
+class TournamentResult:
+    presets: list[str]
+    seeds: list[int]
+    duration_s: float
+    scores: dict[str, list[Metrics]]  # strategy -> one entry per (preset, seed)
+
+
+def run_sweep(presets, seeds, duration_s, strategy_keys, example_preset="trending") -> SweepResult:
+    """Each strategy trades alone, on identical seeds."""
+    out = SweepResult(list(presets), list(seeds), duration_s,
+                      {k: {p: [] for p in presets} for k in strategy_keys})
+    example = example_preset if example_preset in presets else presets[0]
+    for preset in presets:
+        for seed in seeds:
+            cfg = preset_config(preset, seed=seed, duration_s=duration_s)
+            for key in strategy_keys:
+                result = run_scenario(cfg, {key: STRATEGIES[key]})
+                out.table[key][preset].append(compute_metrics(result, key))
+                out.events += result.events
+                if key == "glft_tox":
+                    out.decision_ns += result.decision_ns[key]
+                if preset == example and seed == seeds[0]:
+                    out.inventory_example[key] = inventory_path(result, key)
+    return out
+
+
+def run_tournament(presets, seeds, duration_s, strategy_keys) -> TournamentResult:
+    """All strategies compete in the same book."""
+    out = TournamentResult(list(presets), list(seeds), duration_s, {k: [] for k in strategy_keys})
+    for preset in presets:
+        for seed in seeds:
+            cfg = preset_config(preset, seed=seed, duration_s=duration_s)
+            result = run_scenario(cfg, {k: STRATEGIES[k] for k in strategy_keys})
+            for key in strategy_keys:
+                out.scores[key].append(compute_metrics(result, key))
+    return out
+
+
+def leaderboard(tour: TournamentResult) -> list[dict]:
+    rows = []
+    for key, metrics in tour.scores.items():
+        mean, lo, hi = mean_ci([m.pnl_ticks for m in metrics])
+        rows.append({
+            "strategy": key, "mean_pnl": mean, "ci_low": lo, "ci_high": hi,
+            "mean_sharpe": sum(m.sharpe for m in metrics) / len(metrics),
+            "mean_abs_inventory_max": sum(m.inv_max_abs for m in metrics) / len(metrics),
+        })
+    return sorted(rows, key=lambda r: -r["mean_pnl"])

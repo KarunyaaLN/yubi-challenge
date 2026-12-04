@@ -91,6 +91,8 @@ class RunResult:
     gate_stats: dict[str, Counter] = field(default_factory=dict)
     killed: dict[str, bool] = field(default_factory=dict)
     decision_ns: dict[str, list[int]] = field(default_factory=dict)
+    submitted: dict[str, int] = field(default_factory=dict)
+    alpha: dict[str, list[float]] = field(default_factory=dict)
     tops_total: int = 0
     tops_two_sided: int = 0
     events: int = 0
@@ -147,6 +149,8 @@ def run_scenario(cfg: ScenarioConfig, strategies: dict[str, Callable]) -> RunRes
         result.gate_stats[adapter.pid] = adapter.gate.rejections
         result.killed[adapter.pid] = adapter.gate.killed
         result.decision_ns[adapter.pid] = adapter.decision_ns
+        result.submitted[adapter.pid] = adapter.submitted_qty
+        result.alpha[adapter.pid] = adapter.alpha_samples
 
     result.events = clock.events_processed
     digest = hashlib.sha256()
