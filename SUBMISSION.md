@@ -40,16 +40,18 @@ CLI (`run`, `bench`, `tournament`, `all`) and a self-contained `report.html`: le
 
 | Strategy | PnL | Max drawdown | Peak inventory | Trending PnL |
 |---|---|---|---|---|
-| Ours | 955 | 192 | 21 | 1097 |
-| No toxicity/OFI | 973 | 233 | 24 | 1019 |
-| Penny jumper | 885 | 466 | 43 | 408 |
-| Fixed spread | 862 | 473 | 43 | 245 |
+| Ours | 960 | 181 | 21 | 1100 |
+| No toxicity/OFI | 969 | 230 | 24 | 1014 |
+| Penny jumper | 885 | 466 | 43 | 407 |
+| Fixed spread | 849 | 472 | 42 | 237 |
 
-**Head-to-head, one book** (mean, 95% CI): no-toxicity −45 (−84, −6); ours −74 (−106, −41); fixed −355 (−518, −191); penny −450 (−625, −275).
+**Head-to-head, one book** (mean, 95% CI): ours −114 (−209, −19); no-toxicity −186 (−333, −39); penny −381 (−538, −225); fixed −431 (−769, −94).
 
-Engine: ~55k events/s; strategy decision latency p50 10 µs, p99 53 µs (strategy only). Sharpe and drawdown are marked to the exchange mid; PnL to true value.
+**Paired ablation** (identical seeds; each version alone vs fixed and penny bots): ours − no-toxicity = +69 (−78, +216), worst-5% average −1585 vs −2288. Solo: −9 (−69, +51).
 
-**Honest reading:** the GLFT agents have under half the drawdown and inventory of the baselines and beat them on solo average, mostly in trending and thin markets. Simple baselines still earn more in calm, toxic and flash-crash solo runs. Ours has the lowest drawdown, but the toxicity/OFI layer does not raise PnL: the plain GLFT ablation is slightly ahead solo and head-to-head, and α tracks the true informed share only weakly.
+Engine: ~46k events/s; strategy decision latency p50 11 µs, p99 66 µs (strategy only). Drawdown marked to mid, PnL to true value.
+
+**Honest reading:** the GLFT agents have under half the drawdown and inventory of the baselines and win head-to-head. Simple baselines earn more in calm, toxic and flash-crash solo runs. The toxicity layer cuts tail losses and wins the shared book, but its average gain is not significant on unseen seeds; α tracks the true informed share only weakly.
 
 ## 7. Trade-Offs & Scalability Limits
 - Python favours clarity over latency; the book and matching are the candidates for Rust.
