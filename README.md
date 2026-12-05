@@ -26,7 +26,7 @@ Ubuntu runner on every push: build plus run took 125 s (limit 180 s).
 ## Run it locally (Python 3.11 or 3.12)
 
 ```bash
-pip install -r requirements.lock
+pip install --require-hashes -r requirements.lock
 pytest -q
 ```
 
