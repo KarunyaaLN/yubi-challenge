@@ -2,7 +2,7 @@ from mm.agent.baselines import STRATEGIES
 from mm.agent.interface import MarketState, SimAdapter
 from mm.agent.market_maker import MarketMaker, MMConfig
 from mm.accounting.ledger import Ledger
-from mm.core.types import CancelOrder, Filled, PlaceOrder, RejectReason, Side, Timer
+from mm.core.types import CancelOrder, Filled, PlaceOrder, RejectReason, Side
 from mm.exchange.engine import Exchange, FeeSchedule
 from mm.risk.gate import RiskGate
 from mm.risk.limits import RiskLimits

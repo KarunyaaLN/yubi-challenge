@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from mm.core.types import (
-    Cancelled, CancelOrder, Event, Filled, PlaceOrder, Rejected, RejectReason, Side,
+    Cancelled, Event, Filled, PlaceOrder, Rejected, Side,
 )
 
 

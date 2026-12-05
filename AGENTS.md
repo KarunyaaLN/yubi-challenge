@@ -12,6 +12,8 @@ are in `README.md`; the write-up is `SUBMISSION.md`.
   `pytest -q` (expect `124 passed`) and `mm all --budget-s 150 --out out`.
 - Reproducible numbers: `mm bench --seeds 20 --duration 60` (benchmark seeds start at 1000).
 - No network access is needed at run time; both HTML outputs are self-contained.
+- CI evidence: `.github/workflows/one-command-run.yml` (Docker, under 180 s) and
+  `.github/workflows/tests.yml` (Linux/macOS/Windows × Python 3.11/3.12, ruff, coverage ≥ 95%).
 
 ## Where to look
 

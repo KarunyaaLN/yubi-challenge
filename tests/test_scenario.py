@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from mm.market.fundamental import PRESETS
-from mm.runner.scenario import ScenarioConfig, load_scenario, preset_config, run_scenario
+from mm.runner.scenario import load_scenario, preset_config, run_scenario
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 

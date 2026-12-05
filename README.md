@@ -1,6 +1,11 @@
 # Adversarial Market-Making Agent
 
 [![one-command run](https://github.com/KarunyaaLN/yubi-challenge/actions/workflows/one-command-run.yml/badge.svg)](https://github.com/KarunyaaLN/yubi-challenge/actions/workflows/one-command-run.yml)
+[![tests: Linux, macOS, Windows](https://github.com/KarunyaaLN/yubi-challenge/actions/workflows/tests.yml/badge.svg)](https://github.com/KarunyaaLN/yubi-challenge/actions/workflows/tests.yml)
+
+Checked on every push: the Docker one-command run (under 180 s), the full test suite on
+Linux, macOS and Windows with Python 3.11 and 3.12, `ruff` lint, and line coverage of `src/`
+(99%, must stay at or above 95%).
 
 Yubi Engineering Campus Challenge, **Problem 3 – Adversarial Market-Making Agent**.
 
