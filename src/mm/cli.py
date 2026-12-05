@@ -11,10 +11,11 @@ from pathlib import Path
 
 from mm.agent.baselines import STRATEGIES
 from mm.analytics.metrics import compute_metrics, latency_percentiles
+from mm.analytics.replay import build_replay, write_replay
 from mm.analytics.report import write_report
 from mm.market.fundamental import PRESETS
 from mm.runner.benchmark import leaderboard, run_ablation, run_sweep, run_tournament
-from mm.runner.scenario import load_scenario, run_scenario
+from mm.runner.scenario import load_scenario, preset_config, run_scenario
 
 KEYS = list(STRATEGIES)
 FIRST_SEED = 1000  # benchmark seeds are disjoint from every seed used while developing
@@ -42,13 +43,18 @@ def _full(seeds: int, duration: float, out: Path) -> None:
         **{k: round(v, 1) for k, v in latency_percentiles(sweep.decision_ns).items()},
     }
     path = write_report(sweep, tour, perf, out, ablation)
+    replay = write_replay({
+        p: build_replay(run_scenario(preset_config(p, seed=FIRST_SEED, duration_s=duration),
+                                     {"glft_tox": STRATEGIES["glft_tox"]}), "glft_tox")
+        for p in presets
+    }, out)
     print(f"\nTournament ({seeds} seeds x {len(presets)} regimes, {duration:.0f}s each):")
     _print_board(tour)
     for mode, s in json.loads((Path(out) / "metrics.json").read_text())["ablation"].items():
         print(f"ablation {mode}: ours - no toxicity = {s['mean_diff']:+.0f} "
               f"({s['ci_low']:+.0f}..{s['ci_high']:+.0f}), "
               f"worst-5% {s['worst5_a']:.0f} vs {s['worst5_b']:.0f}")
-    print(f"\nperformance: {perf}\nreport: {path}")
+    print(f"\nperformance: {perf}\nreport: {path}\nreplay: {replay}")
 
 
 def remaining_budget(budget_s: float, floor_s: float = 10.0) -> float:

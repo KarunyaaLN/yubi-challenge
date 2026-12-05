@@ -76,6 +76,7 @@ class MarketMaker:
         # Risk aversion comes from the inventory budget under reference market parameters.
         self.gamma = gamma_from_budget(1.0, 1.0, 0.5, self.q_max_units)
         self._cooldown_until = 0
+        self.journal: list[tuple[int, str]] = []  # notable decisions, for the replay page only
         self._quoted_mid: float | None = None
         self._ofi_samples: deque[tuple[int, float, float]] = deque()
 
@@ -89,6 +90,7 @@ class MarketMaker:
                 state.now_ns, state.ref_mid, self.vol.sigma
             ):
                 self._cooldown_until = state.now_ns + self.cfg.cooldown_ns
+                self.journal.append((state.now_ns, "Jump detected: all quotes pulled for 0.5 s"))
                 return [CancelAll()] if state.live_orders else []
             # the market moved a tick or more since we last quoted: do not wait for the timer
             if (state.ref_mid is not None and state.now_ns >= self._cooldown_until

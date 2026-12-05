@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market-maker replay</title>
+<style>
+  :root {
+    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --ink-3: #8a8984;
+    --grid: #e6e5e1; --axis: #c9c8c2;
+    --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
+    --ref: #8a8984; --cursor: #0b0b0b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #8f8e88;
+      --grid: #2c2c2a; --axis: #45443f;
+      --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+      --ref: #8f8e88; --cursor: #f0efec;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--ink-2); margin: 0 0 18px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+  select, button { font: inherit; color: var(--ink); background: var(--surface);
+                   border: 1px solid var(--axis); border-radius: 8px; padding: 6px 10px; }
+  button { cursor: pointer; min-width: 84px; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+  input[type=range] { flex: 1 1 260px; accent-color: var(--s1); }
+  .clock { font-variant-numeric: tabular-nums; color: var(--ink-2); min-width: 92px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .tile { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 10px 14px; }
+  .tile .k { color: var(--ink-2); font-size: 12px; }
+  .tile .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .n { color: var(--ink-3); font-size: 12px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 10px 12px 6px; position: relative; }
+  .card h2 { font-size: 13px; font-weight: 600; margin: 0 0 2px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; color: var(--ink-2); font-size: 12px; margin: 2px 0 4px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .card > svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .legend svg { width: 10px; height: 10px; }
+  svg text { fill: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .log { max-height: 640px; overflow: auto; padding: 0; margin: 0; list-style: none; }
+  .log li { padding: 7px 4px; border-bottom: 1px solid var(--grid); cursor: pointer; color: var(--ink-3); }
+  .log li.past { color: var(--ink); }
+  .log li.now { background: color-mix(in srgb, var(--s1) 12%, transparent); border-radius: 6px; }
+  .log time { font-variant-numeric: tabular-nums; color: var(--ink-2); margin-right: 8px; }
+  .tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--axis);
+         border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.12);
+         display: none; z-index: 10; min-width: 170px; }
+  .tip .row { display: flex; align-items: center; gap: 8px; }
+  .tip .row b { font-variant-numeric: tabular-nums; min-width: 62px; }
+  .tip .row i { color: var(--ink-2); font-style: normal; }
+  .key { width: 14px; height: 0; border-top: 2px solid; display: inline-block; }
+  .foot { color: var(--ink-3); font-size: 12px; margin-top: 14px; }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } .tiles { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Watch the agent trade</h1>
+  <p class="sub">One unseen seed per market regime. The agent never sees the true value; the informed traders and the sniper do.</p>
+
+  <div class="controls" role="group" aria-label="Replay controls">
+    <label>Scenario <select id="scenario"></select></label>
+    <button id="play" type="button">Play</button>
+    <label>Speed <select id="speed"><option value="2">2×</option><option value="5" selected>5×</option><option value="15">15×</option></select></label>
+    <input id="scrub" type="range" min="0" value="0" step="1" aria-label="Replay time">
+    <span class="clock" id="clock">0.0 s</span>
+  </div>
+
+  <div class="tiles">
+    <div class="tile"><div class="k">PnL now (ticks)</div><div class="v" id="t-pnl">0</div><div class="n" id="t-final"></div></div>
+    <div class="tile"><div class="k">Inventory (lots)</div><div class="v" id="t-inv">0</div><div class="n" id="t-cap"></div></div>
+    <div class="tile"><div class="k">Toxicity estimate α</div><div class="v" id="t-alpha">–</div><div class="n" id="t-withdraw"></div></div>
+    <div class="tile"><div class="k">Our fills so far</div><div class="v" id="t-fills">0</div><div class="n" id="t-informed"></div></div>
+  </div>
+
+  <div class="layout">
+    <div>
+      <div class="card"><h2>Price: true value and our quotes</h2>
+        <div class="legend">
+          <span><i class="key" style="border-color:var(--ink-2)"></i>True value</span>
+          <span><i class="key" style="border-color:var(--s1)"></i>Our bid</span>
+          <span><i class="key" style="border-color:var(--s2)"></i>Our ask</span>
+          <span><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3.5" fill="none" stroke="var(--s3)" stroke-width="1.6"/></svg>Fill vs uninformed</span>
+          <span><svg width="10" height="10" viewBox="0 0 10 10"><path d="M5 0.5L9.5 5L5 9.5L0.5 5z" fill="var(--s4)"/></svg>Fill vs informed or sniper</span>
+        </div>
+        <svg id="c-price" viewBox="0 0 760 260" role="img" aria-label="True value and our quotes over time"></svg>
+      </div>
+      <div class="card" style="margin-top:10px"><h2>Inventory (lots), cap shown dashed</h2>
+        <svg id="c-inv" viewBox="0 0 760 120" role="img" aria-label="Inventory over time"></svg></div>
+      <div class="card" style="margin-top:10px"><h2>Toxicity estimate α, withdraw level dashed</h2>
+        <svg id="c-alpha" viewBox="0 0 760 110" role="img" aria-label="Toxicity estimate over time"></svg></div>
+      <div class="card" style="margin-top:10px"><h2>PnL (ticks, marked to mid)</h2>
+        <svg id="c-pnl" viewBox="0 0 760 120" role="img" aria-label="PnL over time"></svg></div>
+    </div>
+    <div class="card"><h2>What happened</h2><ol class="log" id="log"></ol></div>
+  </div>
+  <p class="foot">Keys: Space play/pause · ← → step 1 s. Generated by <code>python -m mm all</code>; data embedded in this file, no network needed.</p>
+</main>
+<div class="tip" id="tip" role="status"></div>
+
+<script id="replay-data" type="application/json">__REPLAY_DATA__</script>
+<script>
+(() => {
+  const DATA = JSON.parse(document.getElementById('replay-data').textContent);
+  const $ = id => document.getElementById(id);
+  const NS = 'http://www.w3.org/2000/svg';
+  const L = 52, R = 748, W = R - L;            // plot area inside every 760-wide chart
+  let rep = null, k = 0, playing = false, lastTs = 0, carry = 0, hoverK = null;
+
+  const el = (tag, attrs, parent) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [a, v] of Object.entries(attrs)) n.setAttribute(a, v);
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const fmt = (x, d = 0) => x === null || x === undefined ? '–' : Number(x).toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  // ---- chart scaffolding ----------------------------------------------------
+  function chart(svg, H, lo, hi, opts = {}) {
+    svg.replaceChildren();
+    const T = 10, B = H - 20;
+    if (!opts.ticks) { const pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad; }
+    const x = i => L + (i / (rep.t.length - 1)) * W;
+    const y = v => B - ((v - lo) / (hi - lo)) * (B - T);
+    const grid = el('g', {}, svg);
+    const ticks = opts.ticks || [0, 1, 2, 3, 4].map(s => lo + (hi - lo) * s / 4);
+    for (const v of ticks) {
+      el('line', { x1: L, x2: R, y1: y(v), y2: y(v), stroke: 'var(--grid)', 'stroke-width': 1 }, grid);
+      el('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end' }, grid).textContent = fmt(v, opts.d || 0);
+    }
+    if (opts.xAxis) {
+      const dur = rep.meta.duration_s;
+      for (let s = 0; s <= dur; s += dur > 60 ? 20 : 10) {
+        const i = Math.round(s / dur * (rep.t.length - 1));
+        el('text', { x: x(i), y: H - 4, 'text-anchor': 'middle' }, grid).textContent = s + ' s';
+      }
+    }
+    for (const ref of opts.refs || []) {
+      el('line', { x1: L, x2: R, y1: y(ref), y2: y(ref), stroke: 'var(--ref)', 'stroke-width': 1, 'stroke-dasharray': '4 4' }, grid);
+    }
+    const layer = el('g', {}, svg);
+    const cursor = el('line', { y1: T, y2: B, stroke: 'var(--cursor)', 'stroke-width': 1, opacity: 0.55 }, svg);
+    const hover = el('line', { y1: T, y2: B, stroke: 'var(--ink-3)', 'stroke-width': 1, opacity: 0 }, svg);
+    const hit = el('rect', { x: L, y: T, width: W, height: B - T, fill: 'transparent' }, svg);
+    hit.addEventListener('pointermove', ev => onHover(ev, svg));
+    hit.addEventListener('pointerleave', () => onHover(null));
+    hit.addEventListener('click', ev => { seek(indexAt(ev, svg)); });
+    return { x, y, layer, cursor, hover };
+  }
+
+  // ---- build a scenario -----------------------------------------------------
+  let C = {};
+  function load(name) {
+    rep = DATA[name];
+    const n = rep.t.length - 1;
+    $('scrub').max = n;
+    const prices = [...rep.value, ...rep.bid, ...rep.ask].filter(v => v !== null);
+    const pc = chart($('c-price'), 260, Math.min(...prices), Math.max(...prices), { xAxis: true });
+    const q = rep.meta.q_max;
+    const ic = chart($('c-inv'), 120, -q, q, { refs: [-q, q], ticks: [-q, -q / 2, 0, q / 2, q] });
+    const ac = chart($('c-alpha'), 110, 0, 1, { refs: [rep.meta.withdraw_alpha], ticks: [0, 0.5, 1], d: 1 });
+    const pv = rep.pnl.filter(v => v !== null);
+    const nc = chart($('c-pnl'), 120, Math.min(0, ...pv), Math.max(0, ...pv), { refs: [0] });
+    const mk = (c, stroke, w, dash) => el('path', { fill: 'none', stroke, 'stroke-width': w, 'stroke-dasharray': dash || 'none', 'stroke-linejoin': 'round' }, c.layer);
+    C = {
+      pc, ic, ac, nc,
+      value: mk(pc, 'var(--ink-2)', 1.5), bid: mk(pc, 'var(--s1)', 2), ask: mk(pc, 'var(--s2)', 2),
+      inv: mk(ic, 'var(--s1)', 2), alpha: mk(ac, 'var(--s1)', 2), pnl: mk(nc, 'var(--s1)', 2),
+      dots: el('g', {}, pc.layer),
+    };
+    // trade markers (hidden until their time)
+    C.marks = rep.trades.map(tr => {
+      const i = Math.min(n, Math.round(tr.t / rep.meta.duration_s * n));
+      const cx = pc.x(i), cy = pc.y(tr.price);
+      const m = tr.informed
+        ? el('path', { d: `M${cx} ${cy - 4.5}L${cx + 4.5} ${cy}L${cx} ${cy + 4.5}L${cx - 4.5} ${cy}z`, fill: 'var(--s4)', stroke: 'var(--surface)', 'stroke-width': 1 }, C.dots)
+        : el('circle', { cx, cy, r: 3.2, fill: 'var(--surface)', stroke: 'var(--s3)', 'stroke-width': 1.6 }, C.dots);
+      m.style.display = 'none';
+      return { i, m, tr };
+    });
+    // event log
+    const log = $('log');
+    log.replaceChildren();
+    C.events = rep.events.map(ev => {
+      const li = document.createElement('li');
+      const tm = document.createElement('time');
+      tm.textContent = ev.t.toFixed(1) + ' s';
+      li.append(tm, document.createTextNode(ev.text));
+      li.addEventListener('click', () => seek(Math.round(ev.t / rep.meta.duration_s * n)));
+      log.appendChild(li);
+      return { li, i: Math.round(ev.t / rep.meta.duration_s * n) };
+    });
+    if (!rep.events.length) {
+      const li = document.createElement('li');
+      li.textContent = 'No jumps, withdrawals or kill-switch events in this run.';
+      log.appendChild(li);
+    }
+    $('t-final').textContent = `final ${fmt(rep.meta.final_pnl)} (true value)`;
+    $('t-cap').textContent = `cap ±${q}`;
+    $('t-withdraw').textContent = `withdraws above ${rep.meta.withdraw_alpha}`;
+    seek(0);
+  }
+
+  // ---- drawing at a time index ---------------------------------------------
+  function draw() {
+    const { pc, ic, ac, nc } = C;
+    // every series is revealed up to the current time index k
+    const px = (c, arr, step) => {
+      let d = '', open = false;
+      for (let i = 0; i <= k; i++) {
+        const v = arr[i];
+        if (v === null || v === undefined) { open = false; continue; }
+        const X = c.x(i).toFixed(1), Y = c.y(v).toFixed(1);
+        if (!open) { d += `M${X} ${Y}`; open = true; } else if (step) d += `H${X}V${Y}`; else d += `L${X} ${Y}`;
+      }
+      return d;
+    };
+    C.value.setAttribute('d', px(pc, rep.value, false));
+    C.bid.setAttribute('d', px(pc, rep.bid, true));
+    C.ask.setAttribute('d', px(pc, rep.ask, true));
+    C.inv.setAttribute('d', px(ic, rep.inventory, true));
+    C.alpha.setAttribute('d', px(ac, rep.alpha, false));
+    C.pnl.setAttribute('d', px(nc, rep.pnl, false));
+    for (const c of [pc, ic, ac, nc]) { const X = c.x(k); c.cursor.setAttribute('x1', X); c.cursor.setAttribute('x2', X); }
+    let fills = 0, informed = 0;
+    for (const m of C.marks) {
+      const on = m.i <= k;
+      m.m.style.display = on ? '' : 'none';
+      if (on) { fills += m.tr.qty; if (m.tr.informed) informed += m.tr.qty; }
+    }
+    let current = -1;
+    C.events.forEach((e, j) => { e.li.classList.toggle('past', e.i <= k); if (e.i <= k) current = j; });
+    C.events.forEach((e, j) => e.li.classList.toggle('now', j === current));
+    $('scrub').value = k;
+    $('clock').textContent = rep.t[k].toFixed(1) + ' s';
+    $('t-pnl').textContent = fmt(rep.pnl[k]);
+    $('t-inv').textContent = fmt(rep.inventory[k]);
+    $('t-alpha').textContent = rep.alpha[k] === null ? '–' : fmt(rep.alpha[k], 2);
+    $('t-fills').textContent = fmt(fills) + ' lots';
+    $('t-informed').textContent = `${fmt(informed)} vs informed or sniper`;
+  }
+
+  function seek(i) { k = Math.max(0, Math.min(rep.t.length - 1, i)); draw(); }
+
+  // ---- playback ---------------------------------------------------------------
+  function frame(ts) {
+    if (!playing) return;
+    const dt = lastTs ? (ts - lastTs) / 1000 : 0;
+    lastTs = ts;
+    const step = rep.t[1] - rep.t[0];
+    carry += dt * Number($('speed').value) / step;
+    const adv = Math.floor(carry);
+    if (adv) { carry -= adv; seek(k + adv); }
+    if (k >= rep.t.length - 1) { setPlaying(false); return; }
+    requestAnimationFrame(frame);
+  }
+  function setPlaying(on) {
+    playing = on;
+    $('play').textContent = on ? 'Pause' : (k >= rep.t.length - 1 ? 'Replay' : 'Play');
+    if (on) {
+      if (k >= rep.t.length - 1) seek(0);
+      lastTs = 0; carry = 0; requestAnimationFrame(frame);
+    }
+  }
+
+  // ---- hover: one tooltip, every series at the pointer's time ---------------
+  function indexAt(ev, svg) {
+    const r = svg.getBoundingClientRect();
+    const vx = (ev.clientX - r.left) / r.width * 760;
+    return Math.max(0, Math.min(rep.t.length - 1, Math.round((vx - L) / W * (rep.t.length - 1))));
+  }
+  function onHover(ev, svg) {
+    const tip = $('tip');
+    const charts = [C.pc, C.ic, C.ac, C.nc];
+    if (!ev) { tip.style.display = 'none'; charts.forEach(c => c.hover.setAttribute('opacity', 0)); return; }
+    const i = indexAt(ev, svg);
+    charts.forEach(c => { const X = c.x(i); c.hover.setAttribute('x1', X); c.hover.setAttribute('x2', X); c.hover.setAttribute('opacity', 0.8); });
+    const rows = [
+      ['var(--ink-2)', fmt(rep.value[i], 1), 'true value'],
+      ['var(--s1)', rep.bid[i] === null ? 'pulled' : fmt(rep.bid[i]), 'our bid'],
+      ['var(--s2)', rep.ask[i] === null ? 'pulled' : fmt(rep.ask[i]), 'our ask'],
+      ['var(--s1)', fmt(rep.inventory[i]), 'inventory'],
+      ['var(--s1)', rep.alpha[i] === null ? '–' : fmt(rep.alpha[i], 2), 'toxicity α'],
+      ['var(--s1)', fmt(rep.pnl[i]), 'PnL'],
+    ];
+    tip.replaceChildren();
+    const head = document.createElement('div');
+    head.textContent = rep.t[i].toFixed(1) + ' s' + (i > k ? ' (not yet played)' : '');
+    head.style.cssText = 'color:var(--ink-2);margin-bottom:4px';
+    tip.appendChild(head);
+    for (const [color, value, label] of rows) {
+      const row = document.createElement('div'); row.className = 'row';
+      const key = document.createElement('span'); key.className = 'key'; key.style.borderColor = color;
+      const b = document.createElement('b'); b.textContent = value;
+      const lab = document.createElement('i'); lab.textContent = label;
+      row.append(key, b, lab); tip.appendChild(row);
+    }
+    tip.style.display = 'block';
+    const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
+    let left = ev.clientX + pad, top = ev.clientY + pad;
+    if (left + w > innerWidth - 8) left = ev.clientX - w - pad;
+    if (top + h > innerHeight - 8) top = ev.clientY - h - pad;
+    tip.style.left = left + 'px'; tip.style.top = top + 'px';
+  }
+
+  // ---- wiring -----------------------------------------------------------------
+  const sel = $('scenario');
+  for (const name of Object.keys(DATA)) {
+    const o = document.createElement('option');
+    o.value = name; o.textContent = name.replace('_', ' ');
+    sel.appendChild(o);
+  }
+  if (DATA.flash_crash) sel.value = 'flash_crash';
+  sel.addEventListener('change', () => { setPlaying(false); load(sel.value); });
+  $('play').addEventListener('click', () => setPlaying(!playing));
+  $('scrub').addEventListener('input', e => { setPlaying(false); seek(Number(e.target.value)); });
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+    const per = Math.round(1 / (rep.t[1] - rep.t[0]));
+    if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
+    else if (e.key === 'ArrowRight') { setPlaying(false); seek(k + per); }
+    else if (e.key === 'ArrowLeft') { setPlaying(false); seek(k - per); }
+  });
+  load(sel.value);
+})();
+</script>
+</body>
+</html>

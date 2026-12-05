@@ -32,6 +32,7 @@ def test_cli_all_respects_budget(tmp_path, capsys):
     assert time.perf_counter() - started < 16
     out = capsys.readouterr().out
     assert "report.html" in out and "glft_tox" in out
+    assert (tmp_path / "replay.html").stat().st_size > 10_000
 
 
 def test_cli_run_single_scenario(capsys):

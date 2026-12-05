@@ -93,6 +93,7 @@ class RunResult:
     killed_ns: dict[str, int | None] = field(default_factory=dict)
     decision_ns: dict[str, list[int]] = field(default_factory=dict)
     submitted: dict[str, int] = field(default_factory=dict)
+    journal: dict[str, list[tuple[int, str]]] = field(default_factory=dict)
     alpha: dict[str, list[float]] = field(default_factory=dict)
     tops_total: int = 0
     tops_two_sided: int = 0
@@ -153,6 +154,7 @@ def run_scenario(cfg: ScenarioConfig, strategies: dict[str, Callable]) -> RunRes
         result.decision_ns[adapter.pid] = adapter.decision_ns
         result.submitted[adapter.pid] = adapter.submitted_qty
         result.alpha[adapter.pid] = adapter.alpha_samples
+        result.journal[adapter.pid] = list(getattr(adapter.strategy, "journal", []))
 
     result.events = clock.events_processed
     digest = hashlib.sha256()
