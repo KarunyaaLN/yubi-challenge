@@ -90,6 +90,7 @@ class RunResult:
     quotes: dict[str, list[tuple[int, int | None, int | None]]] = field(default_factory=dict)
     gate_stats: dict[str, Counter] = field(default_factory=dict)
     killed: dict[str, bool] = field(default_factory=dict)
+    killed_ns: dict[str, int | None] = field(default_factory=dict)
     decision_ns: dict[str, list[int]] = field(default_factory=dict)
     submitted: dict[str, int] = field(default_factory=dict)
     alpha: dict[str, list[float]] = field(default_factory=dict)
@@ -148,6 +149,7 @@ def run_scenario(cfg: ScenarioConfig, strategies: dict[str, Callable]) -> RunRes
         result.quotes[adapter.pid] = adapter.quotes
         result.gate_stats[adapter.pid] = adapter.gate.rejections
         result.killed[adapter.pid] = adapter.gate.killed
+        result.killed_ns[adapter.pid] = adapter.gate.killed_ns
         result.decision_ns[adapter.pid] = adapter.decision_ns
         result.submitted[adapter.pid] = adapter.submitted_qty
         result.alpha[adapter.pid] = adapter.alpha_samples

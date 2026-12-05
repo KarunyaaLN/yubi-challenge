@@ -45,6 +45,13 @@ def requote(state: MarketState, side: Side, price: int | None, qty: int) -> list
     return actions
 
 
+def cancels_first(actions: list[Action]) -> list[Action]:
+    """Cancels go out before new orders, so a repriced quote never meets our own stale one."""
+    return [a for a in actions if not isinstance(a, PlaceOrder)] + [
+        a for a in actions if isinstance(a, PlaceOrder)
+    ]
+
+
 def passive(state: MarketState, bid: int | None, ask: int | None) -> tuple[int | None, int | None]:
     """Clamp prices so post-only quotes never cross the visible market."""
     if bid is not None and state.best_ask is not None:
@@ -141,5 +148,5 @@ class MarketMaker:
                 bid = None
             if state.position <= 0:
                 ask = None
-        return (requote(state, Side.BUY, bid, decision.bid_qty)
-                + requote(state, Side.SELL, ask, decision.ask_qty))
+        return cancels_first(requote(state, Side.BUY, bid, decision.bid_qty)
+                             + requote(state, Side.SELL, ask, decision.ask_qty))

@@ -139,3 +139,16 @@ def test_kill_switch_cancels_all_and_only_allows_reducing():
     assert w.act([PlaceOrder(Side.SELL, 101, 1)]) == []  # already enough resting to flatten
     w.position = 0
     assert w.act([PlaceOrder(Side.SELL, 101, 1)]) == []
+
+
+def test_order_may_cross_own_quote_cancelled_earlier_in_same_batch():
+    w = World()
+    w.act([PlaceOrder(Side.BUY, 99, 1), PlaceOrder(Side.SELL, 101, 1)])
+    old_ask = max(w.open)
+    out = w.act([CancelOrder(old_ask), PlaceOrder(Side.BUY, 101, 1), PlaceOrder(Side.SELL, 103, 1)])
+    assert PlaceOrder(Side.BUY, 101, 1) in out
+    w2 = World()
+    w2.act([PlaceOrder(Side.BUY, 99, 1), PlaceOrder(Side.SELL, 101, 1)])
+    old_ask = max(w2.open)
+    out = w2.act([PlaceOrder(Side.BUY, 101, 1), CancelOrder(old_ask)])  # cancel comes too late
+    assert PlaceOrder(Side.BUY, 101, 1) not in out

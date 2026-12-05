@@ -2,7 +2,7 @@ from mm.agent.baselines import STRATEGIES
 from mm.agent.interface import MarketState, SimAdapter
 from mm.agent.market_maker import MarketMaker, MMConfig
 from mm.accounting.ledger import Ledger
-from mm.core.types import CancelOrder, Filled, PlaceOrder, Side, Timer
+from mm.core.types import CancelOrder, Filled, PlaceOrder, RejectReason, Side, Timer
 from mm.exchange.engine import Exchange, FeeSchedule
 from mm.risk.gate import RiskGate
 from mm.risk.limits import RiskLimits
@@ -201,3 +201,18 @@ def test_losing_the_reference_does_not_trip_the_kill_switch():
     exchange.send("lp", PlaceOrder(Side.SELL, 10010, 5))
     clock.run_until(32 * S)
     assert not adapter.gate.killed
+
+
+def test_requote_sends_all_cancels_before_any_new_order():
+    mm = MarketMaker(MMConfig(), LIMITS)
+    first = places(mm.on_timer(state()))
+    live = [LiveOrder(i, a.side, a.price, a.qty, 0) for i, a in enumerate(first, 1)]
+    moved = mm.on_timer(MarketState(2 * S, 10004, 10008, 5, 5, 10_006.0, None, 0, 0, tuple(live)))
+    kinds = [type(a).__name__ for a in moved]
+    assert "PlaceOrder" in kinds
+    assert kinds == sorted(kinds, key=lambda k: k != "CancelOrder")
+
+
+def test_repricing_leaves_no_side_unquoted():
+    r = run_scenario(preset_config("trending", seed=2, duration_s=60), {"mm": STRATEGIES["glft_tox"]})
+    assert r.gate_stats["mm"].get(RejectReason.RISK_CROSS, 0) == 0

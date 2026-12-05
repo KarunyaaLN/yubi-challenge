@@ -64,3 +64,54 @@ def test_rival_undercut_does_not_break_invariants():
         assert all(abs(p) <= LIMITS.q_max for _, p in positions_over_time(r, pid))
     L = r.ledger
     assert sum(L.position(p) for p in L.pids()) == 0
+
+
+def test_kill_switch_fires_end_to_end_and_only_flattens():
+    """With a tight limit the switch must fire in a real run; after it fires, every fill
+    reduces |position| (never adds or reverses)."""
+    tight = RiskLimits(max_drawdown_subticks=10_000)  # 100 ticks
+    fired = 0
+    for seed in range(4):
+        r = run("volatile", seed, duration_s=60, risk=tight)
+        if not r.killed["glft_tox"]:
+            continue
+        fired += 1
+        kill_ns = r.killed_ns["glft_tox"]
+        path = positions_over_time(r, "glft_tox")
+        before = [p for t, p in path if t < kill_ns]
+        prev = before[-1] if before else 0
+        for t, p in path:
+            if t >= kill_ns + 2 * r.cfg.mm_latency_ns:  # orders already in flight may land
+                assert abs(p) <= abs(prev) and p * prev >= 0
+                prev = p
+    assert fired >= 1
+
+
+def test_survives_zero_background_liquidity():
+    """No passive liquidity provider at all: the book is mostly empty."""
+    counts = {"noise": 4, "informed": 1, "momentum": 1, "sniper": 1, "lp": 0}
+    for seed in range(4):
+        r = run("volatile", seed, counts=counts, duration_s=60)
+        assert all(abs(p) <= LIMITS.q_max for _, p in positions_over_time(r, "glft_tox"))
+        assert all(b is None or a is None or b < a for _, b, a in r.quotes["glft_tox"])
+        assert final_pnl(r, "glft_tox") >= -LIMITS.max_drawdown_subticks
+
+
+def test_own_orders_never_cross_inside_the_exchange_book(monkeypatch):
+    """Checked on the exchange's real book after every action it applies, not on the log."""
+    from mm.exchange.engine import Exchange
+    original = Exchange._publish_top
+    violations = []
+
+    def checked(self):
+        mine = self.book.open_orders("glft_tox")
+        bids = [o.price for o in mine if int(o.side) == 1]
+        asks = [o.price for o in mine if int(o.side) == -1]
+        if bids and asks and max(bids) >= min(asks):
+            violations.append(self.clock.now_ns)
+        original(self)
+
+    monkeypatch.setattr(Exchange, "_publish_top", checked)
+    for preset in ("trending", "volatile", "flash_crash"):
+        run(preset, 7, duration_s=60)
+    assert violations == []

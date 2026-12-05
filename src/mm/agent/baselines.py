@@ -5,7 +5,7 @@ import math
 from collections.abc import Callable
 
 from mm.agent.interface import MarketState, Strategy
-from mm.agent.market_maker import MarketMaker, MMConfig, passive, requote
+from mm.agent.market_maker import MarketMaker, MMConfig, cancels_first, passive, requote
 from mm.core.types import Action, Event, Side
 from mm.risk.limits import RiskLimits
 
@@ -24,7 +24,9 @@ class _Simple:
 
     def on_timer(self, state: MarketState) -> list[Action]:
         bid, ask = (None, None) if state.ref_mid is None else self.prices(state)
-        return requote(state, Side.BUY, bid, self.size) + requote(state, Side.SELL, ask, self.size)
+        return cancels_first(
+            requote(state, Side.BUY, bid, self.size) + requote(state, Side.SELL, ask, self.size)
+        )
 
 
 class FixedSpreadMM(_Simple):

@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import replace
 
-from mm.core.types import Action, CancelAll, PlaceOrder, RejectReason, Side
+from mm.core.types import Action, CancelAll, CancelOrder, PlaceOrder, RejectReason, Side
 from mm.risk.limits import RiskLimits
 from mm.risk.tracker import OrderTracker
 
@@ -19,6 +19,7 @@ class RiskGate:
     def __init__(self, limits: RiskLimits) -> None:
         self.limits = limits
         self.killed = False
+        self.killed_ns: int | None = None
         self.rejections: Counter[RejectReason] = Counter()
         self._peak_pnl = 0
         self._tokens = float(limits.burst)
@@ -39,16 +40,26 @@ class RiskGate:
         self._peak_pnl = max(self._peak_pnl, pnl_subticks)
         if not self.killed and self._peak_pnl - pnl_subticks > limits.max_drawdown_subticks:
             self.killed = True
+            self.killed_ns = now_ns
             approved.append(CancelAll())
 
         # live exposure, extended with whatever this batch has already approved
         open_qty = {s: tracker.open_qty(s) for s in Side}
         count = tracker.open_count
-        best_bid, best_ask = tracker.own_best_bid, tracker.own_best_ask
+        # Orders whose cancel was sent earlier (or earlier in this batch) reach the exchange
+        # first (same latency, FIFO), so they cannot be crossed by a later order.
+        leaving = {o.order_id for o in tracker.orders.values() if o.cancel_pending}
+        new_prices: dict[Side, list[int]] = {Side.BUY: [], Side.SELL: []}  # approved this batch
+        best_bid, best_ask = self._own_best(tracker, leaving, new_prices)
 
         for action in actions:
             if not isinstance(action, PlaceOrder):
                 approved.append(action)  # cancels only reduce risk: always allowed
+                if isinstance(action, CancelAll):
+                    leaving.update(tracker.orders)
+                else:
+                    leaving.add(action.order_id)
+                best_bid, best_ask = self._own_best(tracker, leaving, new_prices)
                 continue
             qty, reason = self._check(
                 action, position, ref_mid, open_qty[action.side], count, best_bid, best_ask
@@ -59,12 +70,18 @@ class RiskGate:
             self._tokens -= 1.0
             count += 1
             open_qty[action.side] += qty
-            if action.side is Side.BUY:
-                best_bid = action.price if best_bid is None else max(best_bid, action.price)
-            else:
-                best_ask = action.price if best_ask is None else min(best_ask, action.price)
+            new_prices[action.side].append(action.price)
+            best_bid, best_ask = self._own_best(tracker, leaving, new_prices)
             approved.append(replace(action, qty=qty))
         return approved
+
+    @staticmethod
+    def _own_best(tracker, leaving, new_prices):
+        """Own best bid/ask among orders staying live plus those approved in this batch."""
+        staying = [o for o in tracker.orders.values() if o.order_id not in leaving]
+        bids = [o.price for o in staying if o.side is Side.BUY] + new_prices[Side.BUY]
+        asks = [o.price for o in staying if o.side is Side.SELL] + new_prices[Side.SELL]
+        return max(bids, default=None), min(asks, default=None)
 
     def _check(
         self, order: PlaceOrder, position: int, ref_mid: float | None, open_same_side: int,

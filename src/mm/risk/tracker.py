@@ -57,11 +57,14 @@ class OrderTracker:
 
     @property
     def own_best_bid(self) -> int | None:
-        return max((o.price for o in self.orders.values() if o.side is Side.BUY), default=None)
+        """Best own bid that is meant to stay live (orders being cancelled excluded)."""
+        return max((o.price for o in self.orders.values()
+                    if o.side is Side.BUY and not o.cancel_pending), default=None)
 
     @property
     def own_best_ask(self) -> int | None:
-        return min((o.price for o in self.orders.values() if o.side is Side.SELL), default=None)
+        return min((o.price for o in self.orders.values()
+                    if o.side is Side.SELL and not o.cancel_pending), default=None)
 
     def live_ids(self) -> list[int]:
         return list(self.orders)
