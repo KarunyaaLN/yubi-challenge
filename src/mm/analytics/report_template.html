@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market-making benchmark</title>
+<style>
+  :root {
+    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --ink-3: #8a8984;
+    --grid: #e6e5e1; --axis: #c9c8c2;
+    --glft_tox: #2a78d6; --glft_plain: #eb6834; --fixed: #1baf7a; --penny: #eda100;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #8f8e88;
+      --grid: #2c2c2a; --axis: #45443f;
+      --glft_tox: #3987e5; --glft_plain: #d95926; --fixed: #199e70; --penny: #c98500;
+    }
+  }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 28px 0 8px; }
+  .sub { color: var(--ink-2); margin: 0 0 6px; }
+  a { color: var(--glft_tox); }
+  .cta { display: inline-block; margin: 6px 0 4px; padding: 7px 12px; border: 1px solid var(--axis); border-radius: 8px; background: var(--surface); text-decoration: none; color: var(--ink); }
+  table { border-collapse: collapse; margin: 8px 0; background: var(--surface); font-variant-numeric: tabular-nums; display: block; max-width: 100%; overflow-x: auto; width: max-content; }
+  td, th { border: 1px solid var(--grid); padding: 4px 10px; text-align: right; }
+  td:first-child, th:first-child { text-align: left; }
+  th { color: var(--ink-2); font-weight: 600; }
+  .card { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 12px 14px 8px; margin: 10px 0; }
+  .card h3 { font-size: 13px; margin: 0 0 2px; }
+  .card p { color: var(--ink-2); font-size: 12px; margin: 0 0 4px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 860px) { .pair { grid-template-columns: 1fr; } .pair .chart { max-width: 460px; } }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; color: var(--ink-2); font-size: 12px; margin: 4px 0; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .ln { width: 14px; border-top: 2px solid; display: inline-block; }
+  .chart { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart text { fill: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px;
+         padding: 8px 10px; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.12); display: none; z-index: 10; }
+  .tip .row { display: flex; align-items: center; gap: 8px; }
+  .tip b { font-variant-numeric: tabular-nums; min-width: 54px; }
+  .tip i { font-style: normal; color: var(--ink-2); }
+  .tip .head { color: var(--ink-2); margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Adversarial market-making benchmark</h1>
+  <p class="sub">PnL is marked to the simulator's true value. All numbers come from this simulator, not a real market.</p>
+  <a class="cta" href="replay.html">Watch the agent trade: open the replay →</a>
+
+  <h2>Tournament: all strategies in one book</h2>
+  __BOARD__
+
+  <h2>Solo sweep</h2>
+  <div class="legend" id="legend"></div>
+  <div class="card"><h3>Solo PnL by market regime</h3><p>Mean over seeds, whiskers = 95% confidence interval. Hover a bar for its numbers.</p>
+    <svg class="chart" id="c-pnl" viewBox="0 0 760 280" role="img" aria-label="Solo PnL by market regime"></svg></div>
+  <div class="card"><h3>Inventory over one trending run</h3><p>Same seed for every strategy; the cap is ±50 lots. Hover for each strategy's position at that time.</p>
+    <svg class="chart" id="c-inv" viewBox="0 0 760 220" role="img" aria-label="Inventory over one trending run"></svg></div>
+  <div class="pair">
+    <div class="card"><h3>Markout per lot after our fills</h3><p>Mid move in our favour after each fill (higher is better), averaged over regimes.</p>
+      <svg class="chart" id="c-mark" viewBox="0 0 380 240" role="img" aria-label="Markout per lot after fills"></svg></div>
+    <div class="card"><h3>Toxicity estimate vs true informed share</h3><p>One dot per run of our agent; the simulator knows who was informed.</p>
+      <svg class="chart" id="c-cal" viewBox="0 0 380 240" role="img" aria-label="Toxicity estimate calibration"></svg></div>
+  </div>
+
+  <h2>Ablation: does the toxicity layer help?</h2>
+  <p class="sub">Paired on identical seeds. "vs rivals": each version trades alone against the fixed-spread and penny-jumping bots, so the two versions never share flow.</p>
+  __ABLATION__
+
+  <h2>Detail</h2>
+  __DETAIL__
+  <h2>Environment</h2>
+  __ENV__
+</main>
+<div class="tip" id="tip" role="status"></div>
+
+<script id="report-data" type="application/json">__REPORT_DATA__</script>
+<script>
+(() => {
+  const D = JSON.parse(document.getElementById('report-data').textContent);
+  const NS = 'http://www.w3.org/2000/svg';
+  const keys = Object.keys(D.labels);
+  const col = k => `var(--${k})`;
+  const fmt = (x, d = 0) => Number(x).toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const el = (tag, attrs, parent) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [a, v] of Object.entries(attrs)) n.setAttribute(a, v);
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const tip = document.getElementById('tip');
+  function showTip(ev, head, rows) {
+    tip.replaceChildren();
+    const h = document.createElement('div'); h.className = 'head'; h.textContent = head; tip.appendChild(h);
+    for (const [color, value, label] of rows) {
+      const r = document.createElement('div'); r.className = 'row';
+      const k = document.createElement('span'); k.className = 'ln'; k.style.borderColor = color;
+      const b = document.createElement('b'); b.textContent = value;
+      const i = document.createElement('i'); i.textContent = label;
+      r.append(k, b, i); tip.appendChild(r);
+    }
+    tip.style.display = 'block';
+    const w = tip.offsetWidth, hgt = tip.offsetHeight;
+    let x = ev.clientX + 14, y = ev.clientY + 14;
+    if (x + w > innerWidth - 8) x = ev.clientX - w - 14;
+    if (y + hgt > innerHeight - 8) y = ev.clientY - hgt - 14;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  }
+  const hideTip = () => { tip.style.display = 'none'; };
+  const niceTicks = (lo, hi, n = 5) => {
+    const raw = (hi - lo) / n, mag = 10 ** Math.floor(Math.log10(raw || 1));
+    const step = [1, 2, 5, 10].map(m => m * mag).find(s => s >= raw) || raw;
+    const out = [];
+    for (let v = Math.floor(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10));
+    return out;
+  };
+  function axes(svg, W, H, L, lo, hi, d = 0) {
+    const T = 10, B = H - 26, R = W - 10;
+    const ticks = niceTicks(lo, hi);
+    lo = Math.min(lo, ticks[0]); hi = Math.max(hi, ticks.at(-1));
+    const y = v => B - (v - lo) / (hi - lo) * (B - T);
+    for (const v of ticks) {
+      el('line', { x1: L, x2: R, y1: y(v), y2: y(v), stroke: v === 0 ? 'var(--axis)' : 'var(--grid)' }, svg);
+      el('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end' }, svg).textContent = fmt(v, d);
+    }
+    return { y, T, B, R };
+  }
+
+  // legend: one swatch per strategy, colour follows the strategy everywhere
+  const legend = document.getElementById('legend');
+  for (const k of keys) {
+    const s = document.createElement('span');
+    const sw = document.createElement('i'); sw.className = 'sw'; sw.style.background = col(k);
+    s.append(sw, document.createTextNode(D.labels[k])); legend.appendChild(s);
+  }
+
+  // 1. grouped bars with CI whiskers
+  (() => {
+    const svg = document.getElementById('c-pnl'), W = 760, H = 280, L = 56;
+    const all = keys.flatMap(k => D.pnl[k].flatMap(c => [c.lo, c.hi, 0]));
+    const { y, B, R } = axes(svg, W, H, L, Math.min(...all), Math.max(...all));
+    const groupW = (R - L) / D.presets.length, barW = Math.min(26, (groupW - 24) / keys.length - 2);
+    D.presets.forEach((p, gi) => {
+      const gx = L + gi * groupW + (groupW - keys.length * (barW + 2)) / 2;
+      el('text', { x: L + (gi + 0.5) * groupW, y: H - 8, 'text-anchor': 'middle' }, svg).textContent = p.replace('_', ' ');
+      keys.forEach((k, ki) => {
+        const c = D.pnl[k][gi], x = gx + ki * (barW + 2);
+        const top = Math.min(y(c.mean), y(0)), h = Math.abs(y(c.mean) - y(0));
+        const g = el('g', {}, svg);
+        el('rect', { x, y: top, width: barW, height: Math.max(h, 1), rx: 3, fill: col(k) }, g);
+        el('line', { x1: x + barW / 2, x2: x + barW / 2, y1: y(c.lo), y2: y(c.hi), stroke: 'var(--ink-2)', 'stroke-width': 1 }, g);
+        const hit = el('rect', { x: x - 1, y: 10, width: barW + 2, height: B - 10, fill: 'transparent' }, g);
+        hit.addEventListener('pointermove', ev => showTip(ev, `${D.labels[k]} · ${p.replace('_', ' ')}`,
+          [[col(k), fmt(c.mean), 'mean PnL (ticks)'], ['var(--ink-2)', `${fmt(c.lo)} to ${fmt(c.hi)}`, '95% CI']]));
+        hit.addEventListener('pointerleave', hideTip);
+      });
+    });
+  })();
+
+  // 2. inventory step lines with a crosshair
+  (() => {
+    const svg = document.getElementById('c-inv'), W = 760, H = 220, L = 44;
+    const cap = 50, dur = D.inventory_duration;
+    const { y, T, B, R } = axes(svg, W, H, L, -cap, cap);
+    const x = t => L + t / dur * (R - L);
+    for (let s = 0; s <= dur; s += dur > 60 ? 20 : 10) el('text', { x: x(s), y: H - 8, 'text-anchor': 'middle' }, svg).textContent = s + ' s';
+    const order = keys.filter(k => D.inventory[k]).sort((a, b) => (a === 'glft_tox') - (b === 'glft_tox'));
+    for (const k of order) {
+      const pts = D.inventory[k];
+      let d = `M${x(0)} ${y(0)}`;
+      for (const [t, q] of pts) d += `H${x(t).toFixed(1)}V${y(q).toFixed(1)}`;
+      d += `H${x(dur)}`;
+      el('path', { d, fill: 'none', stroke: col(k), 'stroke-width': k === 'glft_tox' ? 2.2 : 1.3, opacity: k === 'glft_tox' ? 1 : 0.85 }, svg);
+    }
+    const at = (pts, t) => { let q = 0; for (const [ts, v] of pts) { if (ts > t) break; q = v; } return q; };
+    const hair = el('line', { y1: T, y2: B, stroke: 'var(--ink-3)', opacity: 0 }, svg);
+    const hit = el('rect', { x: L, y: T, width: R - L, height: B - T, fill: 'transparent' }, svg);
+    hit.addEventListener('pointermove', ev => {
+      const r = svg.getBoundingClientRect(), vx = (ev.clientX - r.left) / r.width * W;
+      const t = Math.max(0, Math.min(dur, (vx - L) / (R - L) * dur));
+      hair.setAttribute('x1', x(t)); hair.setAttribute('x2', x(t)); hair.setAttribute('opacity', 0.8);
+      showTip(ev, t.toFixed(1) + ' s', order.slice().reverse().map(k => [col(k), fmt(at(D.inventory[k], t)) + ' lots', D.labels[k]]));
+    });
+    hit.addEventListener('pointerleave', () => { hair.setAttribute('opacity', 0); hideTip(); });
+  })();
+
+  // 3. markout lines with markers
+  (() => {
+    const svg = document.getElementById('c-mark'), W = 380, H = 240, L = 44;
+    const hs = D.markout[keys[0]].map(p => p.h);
+    const vals = keys.flatMap(k => D.markout[k].map(p => p.v));
+    const { y, B, R } = axes(svg, W, H, L, Math.min(0, ...vals), Math.max(...vals), 1);
+    const x = i => L + 20 + i / (hs.length - 1) * (R - L - 40);
+    hs.forEach((h, i) => { el('text', { x: x(i), y: H - 8, 'text-anchor': 'middle' }, svg).textContent = 'after ' + h; });
+    for (const k of keys) {
+      const pts = D.markout[k];
+      el('path', { d: pts.map((p, i) => `${i ? 'L' : 'M'}${x(i)} ${y(p.v)}`).join(''), fill: 'none', stroke: col(k), 'stroke-width': 2 }, svg);
+      pts.forEach((p, i) => {
+        el('circle', { cx: x(i), cy: y(p.v), r: 4, fill: col(k), stroke: 'var(--surface)', 'stroke-width': 2 }, svg);
+      });
+    }
+    hs.forEach((h, i) => {
+      const hit = el('rect', { x: x(i) - 24, y: 10, width: 48, height: B - 10, fill: 'transparent' }, svg);
+      hit.addEventListener('pointermove', ev => showTip(ev, 'Markout after ' + h,
+        keys.map(k => [col(k), fmt(D.markout[k][i].v, 2) + ' ticks', D.labels[k]])));
+      hit.addEventListener('pointerleave', hideTip);
+    });
+  })();
+
+  // 4. calibration scatter, 24 px hit areas
+  (() => {
+    const svg = document.getElementById('c-cal'), W = 380, H = 240, L = 44;
+    const pts = D.calibration;
+    if (!pts.length) return;
+    const ys = pts.map(p => p[1]), xs = pts.map(p => p[0]);
+    const { y, B, R } = axes(svg, W, H, L, 0, Math.max(...ys) * 1.1, 2);
+    const xmax = Math.max(...xs) * 1.1 || 1;
+    const x = v => L + v / xmax * (R - L);
+    for (const v of niceTicks(0, xmax, 4)) if (v <= xmax) el('text', { x: x(v), y: H - 8, 'text-anchor': 'middle' }, svg).textContent = fmt(v * 100) + '%';
+    for (const [a, b] of pts) {
+      el('circle', { cx: x(a), cy: y(b), r: 4, fill: col('glft_tox'), stroke: 'var(--surface)', 'stroke-width': 2 }, svg);
+      const hit = el('circle', { cx: x(a), cy: y(b), r: 12, fill: 'transparent' }, svg);
+      hit.addEventListener('pointermove', ev => showTip(ev, 'One run of our agent',
+        [[col('glft_tox'), fmt(b, 2), 'mean estimated α'], ['var(--ink-2)', fmt(a * 100, 1) + '%', 'fills vs informed or sniper']]));
+      hit.addEventListener('pointerleave', hideTip);
+    }
+  })();
+})();
+</script>
+</body>
+</html>

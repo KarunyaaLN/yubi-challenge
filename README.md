@@ -10,7 +10,9 @@ adversarial traders, benchmark harness and tournament mode.
 ## Results at a glance
 
 20 unseen seeds × 6 market regimes, 60 s each; PnL in ticks marked to the true value. Full
-numbers and charts: `out/report.html` (also attached to every CI run as `benchmark-report`).
+numbers and interactive charts: `out/report.html`. To watch the agent trade, open `out/replay.html`:
+pick a market regime, press play, and see quotes, fills, inventory and toxicity move (both pages
+are single offline files, also attached to every CI run as `benchmark-report`).
 
 | Strategy | Solo PnL | Solo max drawdown | Peak inventory | Shared-book tournament PnL (95% CI) |
 |---|---|---|---|---|
@@ -38,7 +40,7 @@ docker build -t yubi-mm . && docker run --rm -v "${PWD}/out:/app/out" yubi-mm
 ```
 
 This builds the image, runs the test suite, then a benchmark sized to the remaining time budget,
-and writes `out/report.html` and `out/metrics.json`. CI runs this exact command on a clean
+and writes `out/report.html`, `out/replay.html` and `out/metrics.json`. CI runs this exact command on a clean
 Ubuntu runner on every push: build plus run took 125 s (limit 180 s).
 
 ## Run it locally (Python 3.11 or 3.12)

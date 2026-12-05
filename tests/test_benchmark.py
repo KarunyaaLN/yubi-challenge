@@ -1,4 +1,5 @@
 import json
+import re
 import time
 
 from mm.analytics.report import write_report
@@ -20,7 +21,12 @@ def test_sweep_tournament_and_report(tmp_path):
     html = write_report(sweep, tour, {"events_per_s": 1.0}, tmp_path, abl).read_text(encoding="utf-8")
     assert "Ablation" in html
     assert 'src="http' not in html and "<link" not in html and "<script src" not in html
-    assert '<img src="data:image/png;base64,' in html
+    charts = json.loads(re.search(
+        r'<script id="report-data" type="application/json">(.*?)</script>', html, re.S).group(1))
+    assert set(charts) >= {"pnl", "inventory", "markout", "calibration", "presets", "labels"}
+    assert len(charts["pnl"]["glft_tox"]) == 2  # one cell per regime
+    assert 'href="replay.html"' in html
+    assert "matplotlib" not in html
     data = json.loads((tmp_path / "metrics.json").read_text())
     assert data["ablation"]["vs_rivals"]["n"] == 2
     assert data["tournament"] and data["sweep"]["glft_tox"]["toxic"]["pnl_ticks"]["mean"] is not None

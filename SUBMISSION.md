@@ -12,12 +12,12 @@ A market maker earns the spread but loses to counterparties who know more (adver
 1. The user runs one command; tests prove the invariants.
 2. Six market regimes are simulated, with parameters drawn per seed.
 3. Our agent and three baselines trade solo and head-to-head.
-4. The user reads one HTML report.
+4. The user reads the report and watches the replay.
 
 **Trade-offs:** closed-form inventory control plus Bayesian toxicity estimation over reinforcement learning: explainable, no training data, less overfitting risk. Own simulator, since no venue API was supplied; the strategy sits behind an adapter.
 
 ## 3. User Interface Design
-CLI (`run`, `bench`, `tournament`, `all`) and a self-contained `report.html`: leaderboard, PnL by regime with 95% intervals, inventory path, markouts, toxicity calibration.
+CLI (`run`, `bench`, `tournament`, `all`) plus two offline pages. `replay.html`: play or scrub any regime to watch true value, our quotes and fills, inventory, toxicity and PnL, with an event log. `report.html`: leaderboard, ablation and hover charts.
 
 ## 4. System Architecture & Technical Approach
 **Formulation (GLFT).** Fills arrive at λ(δ)=A·e^(−κδ). With inventory q in quote units, c1=ln(1+γ/κ)/γ and c2=√(σ²γ/(2Aκ)·(1+γ/κ)^(1+κ/γ)). Half-spread is c1+c2/2 around fair value shifted by −q·c2. γ is derived from the inventory budget: at the cap, the shift equals one full spread.
@@ -57,7 +57,6 @@ Engine: ~84k events/s; strategy decision latency p50 11 µs, p99 66 µs (strateg
 - Python favours clarity over latency; the book and matching are the candidates for Rust.
 - Strong inventory aversion lowers variance but forgoes volume.
 - At 10× load, per-participant event fan-out and the single-threaded loop dominate: batch market data per tick, share one book view, shard by instrument.
-- Order tracker sums are O(n) in live orders; fine at two quotes, needs running totals for ladders.
 
 ## 8. AI Assistance Audit Log
 **Tools:** Claude Code (design, code, tests, review).
@@ -65,5 +64,5 @@ Engine: ~84k events/s; strategy decision latency p50 11 µs, p99 66 µs (strateg
 **Flaws caught and fixed** (full list in `docs/ai-audit-log.md`):
 1. The design wrote Avellaneda–Stoikov formulas while claiming GLFT; replaced with the real closed form.
 2. Toxicity decayed only per fill, so a withdrawn agent could never return; added time decay.
-3. The fill-intensity fit let nearly empty distance buckets pin κ to its prior; excluded them, with a regression test.
+3. Nearly empty distance buckets pinned the fitted κ to its prior; excluded them.
 4. A test claiming we beat the fixed spread passed only on lucky seeds; replaced it with claims that held on unseen seeds.
