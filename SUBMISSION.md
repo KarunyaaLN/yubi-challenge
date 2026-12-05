@@ -1,9 +1,9 @@
 # Problem 3 – Adversarial Market-Making Agent
 
-**Candidate Name:** [Full Name]
-**Institution & Roll Identifier:** [College Name | Roll Number]
+**Candidate Name:** Karunyaa LN
+**Institution & Roll Identifier:** Vellore Institute of Technology, Chennai | 23BCE1197
 **GitHub Repository Link:** https://github.com/KarunyaaLN/yubi-challenge
-**Target Commit Hash:** [SHA sent to the campus coordinator]
+**Target Commit Hash:** as sent to the campus coordinator
 
 ## 1. Problem Definition
 A market maker earns the spread but loses to counterparties who know more (adverse selection) and accumulates inventory when flow is one-sided. The agent must quote profitably, stay within hard risk limits and cope with opponents it has never seen.
@@ -24,7 +24,7 @@ CLI (`run`, `bench`, `tournament`, `all`) and a self-contained `report.html`: le
 
 **Adverse selection.** A fill is adverse if the mid moves against it by more than σ√τ within τ=1 s. A Beta posterior α, decaying per fill and over time, floors the half-spread at α × mean adverse move; above 0.6 only inventory-reducing quotes remain.
 
-**Components.** Fair value is microprice plus a learned order-flow-imbalance term. Order book: dict of FIFO deques plus a sorted price list (O(1) best price and order cancel; adding or removing a price level is O(levels), small here). Heap-based event clock with sequence tie-breaks gives determinism. Integer ticks and sub-ticks make accounting exact.
+**Components.** Fair value is microprice plus a learned order-flow-imbalance term. Order book: dict of FIFO deques plus a sorted price list (O(1) best price and cancel; adding or removing a level is O(levels)). Heap-based event clock with sequence tie-breaks gives determinism. Integer ticks and sub-ticks make accounting exact.
 
 ## 5. Invariants, Concurrency & Edge Conditions
 - Position plus all live buy quantity never exceeds the cap (mirror for sells), counting in-flight orders and unconfirmed cancels.
