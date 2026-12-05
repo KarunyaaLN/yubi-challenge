@@ -7,6 +7,24 @@ skews against its inventory, estimates how toxic the order flow is, and cannot b
 risk limits whatever the strategy asks for. It ships with its own exchange simulator,
 adversarial traders, benchmark harness and tournament mode.
 
+## Results at a glance
+
+20 unseen seeds × 6 market regimes, 60 s each; PnL in ticks marked to the true value. Full
+numbers and charts: `out/report.html` (also attached to every CI run as `benchmark-report`).
+
+| Strategy | Solo PnL | Solo max drawdown | Peak inventory | Shared-book tournament PnL (95% CI) |
+|---|---|---|---|---|
+| **Ours: GLFT + toxicity** | 960 | **181** | **21** | **−114** (−209 to −19) |
+| GLFT without toxicity | 969 | 230 | 24 | −186 (−333 to −39) |
+| Penny jumper | 885 | 466 | 43 | −381 (−538 to −225) |
+| Fixed spread | 849 | 472 | 42 | −431 (−769 to −94) |
+
+- Under half the drawdown and inventory of the simple bots; first in the shared-book tournament.
+- Risk invariants hold in every test, including random hostile action sequences (114 tests).
+- Honest limits: simple bots earn more alone in calm, toxic and flash-crash markets, and the
+  toxicity layer's average gain against rivals (+69 ticks) is not significant on unseen seeds;
+  it mainly cuts tail losses (worst-5% −1,585 vs −2,288). See `SUBMISSION.md`.
+
 ## Run it (one command)
 
 ```bash
