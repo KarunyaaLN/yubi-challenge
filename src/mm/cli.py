@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import platform
 import time
@@ -12,7 +13,7 @@ from mm.agent.baselines import STRATEGIES
 from mm.analytics.metrics import compute_metrics, latency_percentiles
 from mm.analytics.report import write_report
 from mm.market.fundamental import PRESETS
-from mm.runner.benchmark import leaderboard, run_sweep, run_tournament
+from mm.runner.benchmark import leaderboard, run_ablation, run_sweep, run_tournament
 from mm.runner.scenario import load_scenario, run_scenario
 
 KEYS = list(STRATEGIES)
@@ -33,15 +34,20 @@ def _full(seeds: int, duration: float, out: Path) -> None:
     sweep = run_sweep(presets, seed_list, duration, KEYS)
     sweep_s = time.perf_counter() - started
     tour = run_tournament(presets, seed_list, duration, KEYS)
+    ablation = run_ablation(presets, seed_list, duration, "glft_tox", "glft_plain")
     perf = {
         "python": platform.python_version(),
         "machine": f"{platform.system()} {platform.machine()}",
         "events_per_s": round(sweep.events / sweep_s),
         **{k: round(v, 1) for k, v in latency_percentiles(sweep.decision_ns).items()},
     }
-    path = write_report(sweep, tour, perf, out)
+    path = write_report(sweep, tour, perf, out, ablation)
     print(f"\nTournament ({seeds} seeds x {len(presets)} regimes, {duration:.0f}s each):")
     _print_board(tour)
+    for mode, s in json.loads((Path(out) / "metrics.json").read_text())["ablation"].items():
+        print(f"ablation {mode}: ours - no toxicity = {s['mean_diff']:+.0f} "
+              f"({s['ci_low']:+.0f}..{s['ci_high']:+.0f}), "
+              f"worst-5% {s['worst5_a']:.0f} vs {s['worst5_b']:.0f}")
     print(f"\nperformance: {perf}\nreport: {path}")
 
 
@@ -59,8 +65,10 @@ def _fit_budget(budget_s: float, duration: float) -> tuple[int, float]:
     started = time.perf_counter()
     run_sweep(list(PRESETS), [0], 2, KEYS)
     run_tournament(list(PRESETS), [0], 2, KEYS)
+    run_ablation(list(PRESETS), [0], 2, "glft_tox", "glft_plain")
     per_sim_second = (time.perf_counter() - started) / 2
-    available = max(budget_s - (time.perf_counter() - started), 1.0) * 0.7
+    # 0.6: short calibration runs underestimate per-second cost of long runs (measured)
+    available = max(budget_s - (time.perf_counter() - started), 1.0) * 0.6
     seeds = int(available / (per_sim_second * duration))
     if seeds >= 3:
         return min(seeds, 30), duration

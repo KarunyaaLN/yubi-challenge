@@ -13,7 +13,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 from mm.analytics.metrics import MARKOUT_HORIZONS, mean_ci  # noqa: E402
-from mm.runner.benchmark import SweepResult, TournamentResult, leaderboard  # noqa: E402
+from mm.runner.benchmark import (  # noqa: E402
+    SweepResult, TournamentResult, leaderboard, paired_summary,
+)
 
 # colour follows the strategy, never its rank (CVD-validated categorical order)
 COLOURS = {"glft_tox": "#2a78d6", "glft_plain": "#eb6834", "fixed": "#1baf7a", "penny": "#eda100"}
@@ -49,6 +51,13 @@ def _table(headers, rows) -> str:
         "<tr>" + "".join(f"<td>{html.escape(str(c))}</td>" for c in row) + "</tr>" for row in rows
     )
     return f"<table><tr>{head}</tr>{body}</table>"
+
+
+def summarise_ablation(ablation: dict | None) -> dict:
+    if not ablation:
+        return {}
+    return {mode: paired_summary([r[2] for r in rows], [r[3] for r in rows])
+            for mode, rows in ablation.items()}
 
 
 def summarise(sweep: SweepResult, tour: TournamentResult, perf: dict) -> dict:
@@ -119,10 +128,14 @@ def _calibration_chart(sweep: SweepResult) -> str:
     return _img(fig, "Toxicity calibration")
 
 
-def write_report(sweep: SweepResult, tour: TournamentResult, perf: dict, out_dir: Path) -> Path:
+def write_report(
+    sweep: SweepResult, tour: TournamentResult, perf: dict, out_dir: Path,
+    ablation: dict | None = None,
+) -> Path:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     data = summarise(sweep, tour, perf)
+    data["ablation"] = summarise_ablation(ablation)
     (out_dir / "metrics.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     board = _table(
@@ -139,6 +152,14 @@ def write_report(sweep: SweepResult, tour: TournamentResult, perf: dict, out_dir
             "markout_1s", "adverse_cost_ticks"))]
          for key, cells in data["sweep"].items() for preset, cell in cells.items()],
     )
+    ablation_table = _table(
+        ["setting", "runs", "mean PnL difference (ours - no toxicity)", "95% CI", "ours wins",
+         "worst 5% avg: ours", "worst 5% avg: no toxicity"],
+        [[mode.replace("_", " "), s["n"], f"{s['mean_diff']:+.0f}",
+          f"{s['ci_low']:+.0f} to {s['ci_high']:+.0f}", f"{s['win_rate']:.0%}",
+          f"{s['worst5_a']:.0f}", f"{s['worst5_b']:.0f}"]
+         for mode, s in data["ablation"].items()],
+    )
     env = _table(["parameter", "value"], list(data["environment"].items()))
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>Market-making benchmark</title><style>
@@ -151,6 +172,9 @@ td,th{{border:1px solid #e6e5e1;padding:4px 10px;text-align:right}} td:first-chi
 <h2>Tournament: all strategies in one book</h2>{board}
 <h2>Solo sweep</h2>{_pnl_chart(data, sweep.presets)}{_inventory_chart(sweep)}{_markout_chart(data)}
 {_calibration_chart(sweep)}
+<h2>Ablation: does the toxicity layer help?</h2>
+<p>Paired on identical seeds. "vs rivals": each version trades alone against the fixed-spread and
+penny-jumping bots, so the two versions never share flow.</p>{ablation_table}
 <h2>Detail</h2>{detail}<h2>Environment</h2>{env}</body></html>"""
     path = out_dir / "report.html"
     path.write_text(page, encoding="utf-8")

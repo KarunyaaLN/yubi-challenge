@@ -68,3 +68,35 @@ def leaderboard(tour: TournamentResult) -> list[dict]:
             "mean_abs_inventory_max": sum(m.inv_max_abs for m in metrics) / len(metrics),
         })
     return sorted(rows, key=lambda r: -r["mean_pnl"])
+
+
+def run_ablation(presets, seeds, duration_s, a: str, b: str, rivals=("fixed", "penny")):
+    """Paired comparison of two strategies on identical seeds: alone, and each one against
+    the same rivals (never both in one book, so they do not share flow)."""
+    out = {"solo": [], "vs_rivals": []}
+    for preset in presets:
+        for seed in seeds:
+            cfg = preset_config(preset, seed=seed, duration_s=duration_s)
+            final_ns = int(duration_s * 1e9)
+            for mode, extra in (("solo", ()), ("vs_rivals", rivals)):
+                pnl = []
+                for key in (a, b):
+                    strategies = {key: STRATEGIES[key], **{r: STRATEGIES[r] for r in extra}}
+                    result = run_scenario(cfg, strategies)
+                    pnl.append(result.ledger.pnl(key, result.fundamental.value_at(final_ns)) / 100)
+                out[mode].append((preset, seed, pnl[0], pnl[1]))
+    return out
+
+
+def paired_summary(a: list[float], b: list[float]) -> dict:
+    """Mean paired difference a-b with a 95% interval, win rate, and the average of each
+    side's worst 5% of runs (the tail a tournament punishes)."""
+    diffs = [x - y for x, y in zip(a, b)]
+    mean, lo, hi = mean_ci(diffs)
+    tail = max(1, len(a) // 20)
+    return {
+        "mean_diff": mean, "ci_low": lo, "ci_high": hi,
+        "win_rate": sum(d > 0 for d in diffs) / len(diffs),
+        "worst5_a": sum(sorted(a)[:tail]) / tail, "worst5_b": sum(sorted(b)[:tail]) / tail,
+        "n": len(diffs),
+    }
