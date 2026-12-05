@@ -10,6 +10,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from mm.agent.baselines import STRATEGIES
+from mm.agent.plugins import load_strategy
 from mm.analytics.metrics import compute_metrics, latency_percentiles
 from mm.analytics.replay import build_replay, write_replay
 from mm.analytics.report import write_report
@@ -86,7 +87,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     one = sub.add_parser("run", help="one scenario, one strategy")
     one.add_argument("--scenario", type=Path, required=True)
-    one.add_argument("--strategy", choices=KEYS, default="glft_tox")
+    one.add_argument("--strategy", default="glft_tox",
+                     help=f"one of {', '.join(KEYS)}, or the class name of an --add bot")
     one.add_argument("--duration", type=float)
     one.add_argument("--seed", type=int)
     bench = sub.add_parser("bench", help="full sweep and tournament with a fixed size")
@@ -100,7 +102,11 @@ def main(argv: list[str] | None = None) -> int:
     tour.add_argument("--duration", type=float, default=60.0)
     for p in (bench, everything):
         p.add_argument("--out", type=Path, default=Path("out"))
+    for p in (one, tour):
+        p.add_argument("--add", action="append", default=[], metavar="FILE.py:CLASS",
+                       help="load an outside strategy (repeatable); see examples/example_bot.py")
     args = parser.parse_args(argv)
+    added = [load_strategy(spec) for spec in getattr(args, "add", [])]
 
     if args.command == "run":
         cfg = load_scenario(args.scenario)
@@ -108,16 +114,23 @@ def main(argv: list[str] | None = None) -> int:
             cfg = replace(cfg, duration_s=args.duration)
         if args.seed is not None:
             cfg = replace(cfg, seed=args.seed)
+        if args.strategy not in STRATEGIES:
+            parser.error(f"unknown strategy {args.strategy!r}; choose from {', '.join(STRATEGIES)}")
         result = run_scenario(cfg, {args.strategy: STRATEGIES[args.strategy]})
         for name, value in asdict(compute_metrics(result, args.strategy)).items():
             print(f"{name}: {value}")
         print(f"fill_log_hash: {result.fill_log_hash}")
     elif args.command == "tournament":
         seeds = list(range(FIRST_SEED, FIRST_SEED + args.seeds))
-        _print_board(run_tournament(list(PRESETS), seeds, args.duration, KEYS))
+        _print_board(run_tournament(list(PRESETS), seeds, args.duration, KEYS + added))
     elif args.command == "bench":
         _full(args.seeds, args.duration, args.out)
     else:
         seeds, duration = _fit_budget(remaining_budget(args.budget_s), args.duration)
         _full(seeds, duration, args.out)
     return 0
+
+
+def entry() -> None:
+    """Console-script entry point (`mm ...` after `pip install -e .`)."""
+    raise SystemExit(main())

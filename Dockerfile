@@ -8,6 +8,7 @@ RUN pip install --no-cache-dir --disable-pip-version-check --require-hashes -r r
 
 COPY pyproject.toml ./
 COPY configs ./configs
+COPY examples ./examples
 COPY src ./src
 COPY tests ./tests
 

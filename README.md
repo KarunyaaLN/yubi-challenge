@@ -2,17 +2,141 @@
 
 [![one-command run](https://github.com/KarunyaaLN/yubi-challenge/actions/workflows/one-command-run.yml/badge.svg)](https://github.com/KarunyaaLN/yubi-challenge/actions/workflows/one-command-run.yml)
 
-Yubi Engineering Campus Challenge, Problem 3. A market maker that quotes a bid and an ask,
-skews against its inventory, estimates how toxic the order flow is, and cannot breach its
-risk limits whatever the strategy asks for. It ships with its own exchange simulator,
-adversarial traders, benchmark harness and tournament mode.
+Yubi Engineering Campus Challenge, **Problem 3 – Adversarial Market-Making Agent**.
+
+An automated market maker that continuously quotes a bid and an ask, skews against its
+inventory, estimates how toxic (informed) the order flow is, and cannot breach its risk limits
+whatever the strategy asks for. No exchange API was supplied, so the repository also contains
+the exchange simulator, adversarial traders, a benchmark and tournament harness, and two
+offline web pages (a results report and a step-by-step replay).
+
+Contents: [Quick start](#quick-start-one-command) · [Without Docker](#run-without-docker) ·
+[Expected output](#expected-output) · [CLI](#command-line-reference) ·
+[Plug in your own bot](#plug-in-your-own-bot) · [Results](#results-at-a-glance) ·
+[Architecture](#architecture) · [Invariants and tests](#invariants-and-the-tests-that-prove-them) ·
+[Configuration](#configuration) · [Troubleshooting](#troubleshooting)
+
+---
+
+## Quick start (one command)
+
+Requires Docker. From the repository root:
+
+```bash
+make run
+```
+
+or, without `make` (Linux, macOS, Windows PowerShell):
+
+```bash
+docker build -t yubi-mm . && docker run --rm -v "${PWD}/out:/app/out" yubi-mm
+```
+
+What it does, in order, inside a `python:3.12.8-slim` container:
+
+1. Installs the hash-locked dependencies (`requirements.lock`, `pip --require-hashes`).
+2. Runs the full test suite (`pytest -q`, 124 tests). If any test fails, it stops with a non-zero exit code.
+3. Runs a benchmark sized to the time left in a 150 s budget (the budget is measured from container
+   start, so a slower machine runs fewer seeds instead of overrunning).
+4. Writes `out/report.html`, `out/replay.html` and `out/metrics.json` to the host's `out/` folder.
+
+Success = exit code `0` and those three files present. GitHub Actions runs exactly this command
+on a clean Ubuntu runner on every push ([workflow](.github/workflows/one-command-run.yml)) and fails
+if build plus run exceeds 180 s; the badge above is that check.
+
+## Run without Docker
+
+Python **3.11 or 3.12** (64-bit). The lockfile carries hashes for every official numpy wheel on
+Linux (x86_64, aarch64), macOS (Intel, Apple Silicon) and Windows.
+
+Linux / macOS:
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install --require-hashes -r requirements.lock
+pip install --no-deps -e .
+pytest -q
+mm all --budget-s 150 --out out
+```
+
+Windows PowerShell:
+
+```powershell
+py -3.12 -m venv .venv; .venv\Scripts\Activate.ps1
+pip install --require-hashes -r requirements.lock
+pip install --no-deps -e .
+pytest -q
+mm all --budget-s 150 --out out
+```
+
+Or with make: `make install`, then `make local` (tests + benchmark) or `make test`.
+
+`pip install -e .` puts the `mm` command on the path and makes `python -m mm` work from any
+folder. Without installing, run from the repository root with `PYTHONPATH=src`
+(PowerShell: `$env:PYTHONPATH = "src"`); `pytest` needs nothing extra because `pyproject.toml`
+sets its path.
+
+## Expected output
+
+`pytest -q` ends with `124 passed`. `mm all` prints the tournament leaderboard, the ablation and
+performance figures, then the output paths, e.g.:
+
+```text
+Tournament (8 seeds x 6 regimes, 60s each):
+strategy      mean PnL              95% CI  Sharpe/h
+glft_tox          -114           -209..-19      -2.2
+glft_plain        -186           -333..-39      -4.3
+...
+ablation solo: ours - no toxicity = -9 (-69..+51), worst-5% 11 vs -199
+ablation vs_rivals: ours - no toxicity = +69 (-78..+216), worst-5% -1585 vs -2288
+
+performance: {'python': '3.12.8', 'events_per_s': 85000, 'p50_us': 3, 'p99_us': 37, ...}
+report: out/report.html
+replay: out/replay.html
+```
+
+Exact numbers depend on how many seeds fit the budget; with a fixed seed count
+(`mm bench --seeds 20 --duration 60`) every number is reproducible bit for bit.
+
+| Output | What it is |
+|---|---|
+| `out/report.html` | Leaderboard, ablation, per-regime detail, interactive charts (hover any bar, line or dot). One offline file. |
+| `out/replay.html` | Pick a market regime, press play or scrub: true value, our quotes and fills, inventory vs cap, toxicity estimate, PnL, event log. One offline file. |
+| `out/metrics.json` | Machine-readable results: `environment` (seeds, duration, Python, events/s, decision latency), `sweep` (strategy → regime → metric → mean/lo/hi), `tournament` (leaderboard rows), `ablation` (paired differences with 95% CI). |
+
+## Command line reference
+
+| Command | Purpose |
+|---|---|
+| `mm all [--budget-s 150] [--out out]` | Sweep + tournament + ablation + report + replay, sized to the time budget. What Docker runs. |
+| `mm bench [--seeds 20] [--duration 120] [--out out]` | Same, fixed size (fully reproducible). |
+| `mm tournament [--seeds 10] [--duration 60] [--add FILE.py:CLASS]` | All strategies in one order book, across the six regimes; prints the leaderboard. |
+| `mm run --scenario configs/toxic.toml [--strategy glft_tox] [--seed N] [--duration S] [--add FILE.py:CLASS]` | One scenario, one strategy; prints every metric and the fill-log hash. |
+
+Strategies: `glft_tox` (ours), `glft_plain` (ours without the toxicity layer, for ablation),
+`fixed` (constant spread), `penny` (one tick better than the best quote). Benchmark seeds start
+at 1000; development only used seeds below 1000. `python -m mm <command>` is equivalent to `mm <command>`.
+
+## Plug in your own bot
+
+Any class with `timer_ns`, `on_event(event, state)` and `on_timer(state)` can compete; see
+[`examples/example_bot.py`](examples/example_bot.py) for a commented template.
+
+```bash
+mm tournament --seeds 5 --add examples/example_bot.py:ExampleBot
+mm run --scenario configs/flash_crash.toml --add path/to/your_bot.py:YourBot --strategy YourBot
+```
+
+The bot receives a `MarketState` (best bid/ask and sizes excluding its own orders, a reference
+mid, its position, PnL and live orders) and returns `PlaceOrder`, `CancelOrder` or `CancelAll`
+actions (integer ticks and lots, `mm.core.types`). Its actions pass the same risk gate as ours,
+so it cannot break the exchange invariants. To connect our agent to a real venue instead,
+implement `ExchangeAdapter` in `src/mm/agent/interface.py` (`state()` and `submit()`); strategy
+and risk code stay unchanged.
 
 ## Results at a glance
 
-20 unseen seeds × 6 market regimes, 60 s each; PnL in ticks marked to the true value. Full
-numbers and interactive charts: `out/report.html`. To watch the agent trade, open `out/replay.html`:
-pick a market regime, press play, and see quotes, fills, inventory and toxicity move (both pages
-are single offline files, also attached to every CI run as `benchmark-report`).
+20 unseen seeds × 6 regimes, 60 s each; PnL in ticks marked to the simulator's true value.
 
 | Strategy | Solo PnL | Solo max drawdown | Peak inventory | Shared-book tournament PnL (95% CI) |
 |---|---|---|---|---|
@@ -22,85 +146,107 @@ are single offline files, also attached to every CI run as `benchmark-report`).
 | Fixed spread | 849 | 472 | 42 | −431 (−769 to −94) |
 
 - Under half the drawdown and inventory of the simple bots; first in the shared-book tournament.
-- Risk invariants hold in every test, including random hostile action sequences (114 tests).
 - Honest limits: simple bots earn more alone in calm, toxic and flash-crash markets, and the
-  toxicity layer's average gain against rivals (+69 ticks) is not significant on unseen seeds;
-  it mainly cuts tail losses (worst-5% −1,585 vs −2,288). See `SUBMISSION.md`.
+  toxicity layer's average gain against rivals (+69 ticks, 95% CI −78 to +216) is not significant
+  on unseen seeds; it mainly cuts tail losses (worst-5% −1,585 vs −2,288). Details in `SUBMISSION.md`.
 
-## Run it (one command)
-
-```bash
-make run
-```
-
-Without `make` (for example Windows PowerShell):
-
-```bash
-docker build -t yubi-mm . && docker run --rm -v "${PWD}/out:/app/out" yubi-mm
-```
-
-This builds the image, runs the test suite, then a benchmark sized to the remaining time budget,
-and writes `out/report.html`, `out/replay.html` and `out/metrics.json`. CI runs this exact command on a clean
-Ubuntu runner on every push: build plus run took 125 s (limit 180 s).
-
-## Run it locally (Python 3.11 or 3.12)
-
-```bash
-pip install --require-hashes -r requirements.lock
-pytest -q
-```
-
-```bash
-PYTHONPATH=src python -m mm run --scenario configs/toxic.toml --strategy glft_tox
-PYTHONPATH=src python -m mm tournament --seeds 10
-PYTHONPATH=src python -m mm bench --seeds 20 --duration 60
-```
-
-In PowerShell set `$env:PYTHONPATH = "src"` first.
-
-## Execution flow
+## Architecture
 
 ```
- true value (jump-diffusion, regime drawn per seed)
+ true value (jump-diffusion; volatility, jumps and drift drawn per seed; never visible to the agent)
         |
- background traders: noise, informed, momentum, latency sniper, passive depth
-        | orders (each with its own latency)
+ background traders: noise, informed (sees value 1 s ahead), momentum, latency sniper, passive depth
+        | orders, each with its own latency
         v
- Exchange: price-time order book, self-trade prevention, fees  --> integer ledger
-        ^                                  | events
-        |                                  v
-   Risk gate  <-- actions --  Strategy  <-- SimAdapter (market view without own orders)
+ Exchange: price-time order book, self-trade prevention, post-only, IOC, fees  --> integer ledger
+        ^                                   | events (book top, trades, own fills), after latency
+        |                                   v
+   Risk gate  <-- proposed actions --  Strategy  <-- SimAdapter (book without own orders, own fills only)
 ```
+
+One discrete-event loop (`heapq` keyed by time in ns and a sequence number) drives everything,
+so runs are deterministic: the same seed gives a byte-identical fill log.
 
 | Path | Contents |
 |---|---|
-| `src/mm/exchange`, `sim`, `accounting` | order book, matching engine, event clock, ledger |
-| `src/mm/market` | value process and background traders |
-| `src/mm/agent` | estimators, GLFT quoting, market maker, baselines, adapter interface |
-| `src/mm/risk` | limits, own-order tracker, pre-trade gate and kill switch |
-| `src/mm/runner`, `analytics` | scenarios, sweeps, tournament, metrics, report |
-| `configs/` | six market regimes: calm, volatile, toxic, trending, flash_crash, thin |
+| `src/mm/core/types.py` | Orders, fills, actions, events (frozen dataclasses; prices in ticks, cash in 1/100 tick) |
+| `src/mm/exchange/` | `order_book.py` matching; `engine.py` latency, fees, event fan-out |
+| `src/mm/sim/clock.py` | Discrete-event clock |
+| `src/mm/accounting/ledger.py` | Cash, position, fees, PnL per participant (integers, exact) |
+| `src/mm/market/` | `fundamental.py` value process and regimes; `participants.py` background traders |
+| `src/mm/agent/` | `market_maker.py` our strategy; `quoting.py` GLFT; `estimators.py` online estimates; `interface.py` adapter; `baselines.py` rivals; `plugins.py` outside bots |
+| `src/mm/risk/` | `limits.py` (values and reasons), `tracker.py` (own orders incl. in-flight), `gate.py` |
+| `src/mm/runner/` | `scenario.py` one run; `benchmark.py` sweep, tournament, paired ablation |
+| `src/mm/analytics/` | `metrics.py`, `report.py`, `replay.py` and their HTML templates |
+| `src/mm/cli.py` | Command line |
+| `configs/` | Six regimes: calm, volatile, toxic, trending, flash_crash, thin |
+| `examples/` | Template for an outside bot |
+| `tests/` | 124 tests (unit, property-based with Hypothesis, scenario, determinism) |
+| `docs/` | Design spec, implementation plan, AI audit log |
 
-## Strategy in brief
+### Strategy in brief
 
-- Quotes: Gueant-Lehalle-Fernandez-Tapia closed form, with volatility and fill intensity
-  `A·exp(-kappa·distance)` estimated online.
-- Adverse selection: Beta posterior on the share of informed fills; it floors the half-spread,
-  and above 0.6 the agent only reduces inventory.
-- Fair value: microprice plus an order-flow-imbalance term whose weight is learned online.
-- Jump detector: cancels everything and stands aside briefly.
+- **Quotes:** Guéant–Lehalle–Fernandez-Tapia closed form. Fill intensity `A·exp(−κ·distance)`
+  and volatility are estimated online; risk aversion γ is derived from the inventory cap (at the
+  cap, the inventory skew equals one full spread), not fitted to data.
+- **Adverse selection:** a Beta posterior on the share of fills that are followed by an adverse
+  move floors the half-spread at α × typical adverse move; above α = 0.6 only inventory-reducing
+  quotes remain.
+- **Fair value:** microprice plus an order-flow-imbalance term with an online-learned weight.
+- **Jumps:** a move larger than max(4σ, 4 ticks) in 1 s cancels all quotes for 0.5 s.
 
-## Invariants covered by tests
+## Invariants and the tests that prove them
 
-Book never crossed; price-time priority; no over-fills; fills at the resting price; positions
-and cash sum to zero across participants; same seed gives the same fill log; worst-case position
-within the cap for random hostile action sequences; own quotes never cross; kill switch only
-allows flattening; spread non-decreasing in toxicity; inventory skew in the correct direction.
+| Invariant | Test(s) |
+|---|---|
+| Book never crossed; price-time priority; fills at resting price; no order over-filled | `tests/test_order_book.py::test_invariants_hold` (Hypothesis, random order streams) |
+| Positions and cash sum to zero across all participants; ledger reconciles with fills | `test_ledger.py::test_zero_sum_and_reconciles`, `test_scenario.py::test_ledger_zero_sum_after_run` |
+| Worst-case position (incl. in-flight orders) never exceeds the cap, for any action sequence | `test_risk.py::test_worst_case_position_never_exceeds_limit` (Hypothesis), `test_inflight_order_counts_toward_limit` |
+| A strategy cannot bypass the gate by tampering with its view | `test_market_maker.py::test_strategy_cannot_breach_cap_by_mutating_its_view` |
+| Own quotes never cross, checked on the exchange's real book after every event | `test_adversarial.py::test_own_orders_never_cross_inside_the_exchange_book` |
+| After the kill switch only position-reducing trades occur | `test_risk.py::test_kill_switch_cancels_all_and_only_allows_reducing`, `test_adversarial.py::test_kill_switch_fires_end_to_end_and_only_flattens` |
+| No quoting without an external reference price; resumes when it returns | `test_market_maker.py::test_stops_quoting_when_external_book_empties_and_resumes` |
+| No lookahead: position reflects only fills already reported to the agent | `test_market_maker.py::test_position_only_reflects_fills_already_reported` |
+| Same seed, same fill log | `test_scenario.py::test_same_seed_same_hash_and_different_seed_differs` |
+| Quotes finite and ordered on cold start; skew in the right direction; spread non-decreasing in toxicity | `test_quoting.py` |
+| Hostile regimes (90% informed, flash crash, zero liquidity, rival undercutting) keep every limit | `test_adversarial.py` |
 
-## Connecting to another venue
+Run one group: `pytest -q tests/test_risk.py`. Hypothesis runs with a fixed (derandomized) profile
+by default so results are repeatable; `HYPOTHESIS_PROFILE=dev` explores fresh random cases.
 
-Strategies only see `MarketState` and return actions (`src/mm/agent/interface.py`). A live
-venue needs one class implementing `ExchangeAdapter` that routes actions through `RiskGate`;
-strategy and risk code stay unchanged.
+## Configuration
 
-Design notes: `docs/superpowers/specs/`. AI usage log: `docs/ai-audit-log.md`.
+Scenario files (`configs/*.toml`) take `preset`, `seed`, `duration_s` and optional tables
+`[counts]` (traders per kind: `noise`, `informed`, `momentum`, `sniper`, `lp`), `[fees]`
+(`maker_subticks`, `taker_subticks`, per lot, 100 sub-ticks = 1 tick) and `[risk]`
+(`q_max`, `max_order_qty`, `max_open_orders`, `orders_per_s`, `burst`, `price_band_ticks`,
+`max_drawdown_subticks`). Example:
+
+```toml
+preset = "toxic"
+seed = 7
+duration_s = 120.0
+[counts]
+informed = 8
+[risk]
+q_max = 30
+```
+
+Environment variables: `MM_START_EPOCH` (set by the container; the benchmark subtracts time
+already spent from its budget), `HYPOTHESIS_PROFILE` (`ci` default, or `dev`).
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `No module named mm` | Run `pip install --no-deps -e .`, or set `PYTHONPATH=src` and run from the repository root. |
+| `THESE PACKAGES DO NOT MATCH THE HASHES` or no matching distribution | Python must be 3.11 or 3.12, 64-bit. Use Docker otherwise. |
+| `docker run` stays in "Created" or cannot write `out/` | Docker Desktop must be running and allowed to share the folder; the image itself is verified in CI. |
+| Benchmark numbers differ between runs of `mm all` | The seed count adapts to machine speed; use `mm bench --seeds N` for fixed, reproducible numbers. |
+
+## Documents
+
+- `SUBMISSION.md`: the challenge write-up (problem, approach, maths, invariants, benchmarks, trade-offs, AI audit).
+- `docs/superpowers/specs/2026-12-04-adversarial-market-maker-design.md`: design and rationale.
+- `docs/superpowers/plans/2026-12-04-adversarial-market-maker.md`: implementation plan.
+- `docs/ai-audit-log.md`: every AI-introduced flaw we caught, with diagnosis and fix.
