@@ -152,3 +152,21 @@ def test_order_may_cross_own_quote_cancelled_earlier_in_same_batch():
     old_ask = max(w2.open)
     out = w2.act([PlaceOrder(Side.BUY, 101, 1), CancelOrder(old_ask)])  # cancel comes too late
     assert PlaceOrder(Side.BUY, 101, 1) not in out
+
+
+def test_order_views_are_frozen_and_refresh_after_changes():
+    import pytest
+    from dataclasses import FrozenInstanceError
+    t = OrderTracker()
+    t.on_sent(1, PlaceOrder(Side.BUY, 99, 5), 0)
+    views = t.views()
+    with pytest.raises(FrozenInstanceError):
+        views[0].remaining = 0
+    assert t.views() is views  # cached while nothing changes
+    t.on_cancel_sent(1)
+    assert t.views()[0].cancel_pending and not views[0].cancel_pending
+    fill = Fill(1, 0, 99, 2, "me", "x", 1, 0, Side.SELL)
+    t.on_event(Filled(0, fill, Side.BUY, 3))
+    assert t.views()[0].remaining == 3
+    t.on_event(Cancelled(0, 1, 3))
+    assert t.views() == ()

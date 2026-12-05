@@ -18,25 +18,51 @@ class LiveOrder:
     cancel_pending: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class OrderView:
+    """Read-only copy of a live order handed to strategies."""
+
+    order_id: int
+    side: Side
+    price: int
+    remaining: int
+    sent_ns: int
+    cancel_pending: bool
+
+
 class OrderTracker:
     def __init__(self) -> None:
         self.orders: dict[int, LiveOrder] = {}
+        self._views: tuple[OrderView, ...] | None = ()
+
+    def views(self) -> tuple[OrderView, ...]:
+        """Frozen snapshot of live orders, rebuilt only after a change."""
+        if self._views is None:
+            self._views = tuple(
+                OrderView(o.order_id, o.side, o.price, o.remaining, o.sent_ns, o.cancel_pending)
+                for o in self.orders.values()
+            )
+        return self._views
 
     def on_sent(self, order_id: int, place: PlaceOrder, t_ns: int) -> None:
         self.orders[order_id] = LiveOrder(order_id, place.side, place.price, place.qty, t_ns)
+        self._views = None
 
     def on_cancel_sent(self, order_id: int) -> None:
         if order_id in self.orders:
             self.orders[order_id].cancel_pending = True
+            self._views = None
 
     def on_event(self, event: Event) -> None:
         if isinstance(event, (Rejected, Cancelled)):
-            self.orders.pop(event.order_id, None)
+            if self.orders.pop(event.order_id, None) is not None:
+                self._views = None
         elif isinstance(event, Filled):
             for order_id in (event.fill.maker_order_id, event.fill.taker_order_id):
                 order = self.orders.get(order_id)
                 if order is not None:
                     order.remaining = min(order.remaining, event.remaining)
+                    self._views = None
                     if order.remaining <= 0:
                         del self.orders[order_id]
 

@@ -49,7 +49,7 @@ CLI (`run`, `bench`, `tournament`, `all`) and a self-contained `report.html`: le
 
 **Paired ablation** (identical seeds; each version alone vs fixed and penny bots): ours − no-toxicity = +69 (−78, +216), worst-5% average −1585 vs −2288. Solo: −9 (−69, +51).
 
-Engine: ~46k events/s; strategy decision latency p50 11 µs, p99 66 µs (strategy only). Drawdown marked to mid, PnL to true value.
+Engine: ~84k events/s; strategy decision latency p50 11 µs, p99 66 µs (strategy only). Drawdown marked to mid, PnL to true value.
 
 **Honest reading:** the GLFT agents have under half the drawdown and inventory of the baselines and win head-to-head. Simple baselines earn more in calm, toxic and flash-crash solo runs. The toxicity layer cuts tail losses and wins the shared book, but its average gain is not significant on unseen seeds; α tracks the true informed share only weakly.
 

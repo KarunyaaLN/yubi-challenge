@@ -43,6 +43,9 @@ class RiskGate:
             self.killed_ns = now_ns
             approved.append(CancelAll())
 
+        if not any(isinstance(a, PlaceOrder) for a in actions):
+            return approved + list(actions)  # only cancels (or nothing): always allowed
+
         # live exposure, extended with whatever this batch has already approved
         open_qty = {s: tracker.open_qty(s) for s in Side}
         count = tracker.open_count

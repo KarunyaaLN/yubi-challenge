@@ -1,7 +1,7 @@
 """Strategy and exchange-adapter seam. A real tournament needs only a new adapter."""
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from time import perf_counter_ns
 from typing import Protocol
 
@@ -122,7 +122,7 @@ class SimAdapter:
         return MarketState(
             self.clock.now_ns, bid, ask, bid_size, ask_size, self._ref_mid, self._last_trade,
             self.position, pnl,
-            tuple(replace(o) for o in self.tracker.orders.values()),  # copies: read-only view
+            self.tracker.views(),  # frozen copies: strategies cannot touch the tracker
         )
 
     def _on_own_fill(self, event: Filled) -> None:
@@ -135,8 +135,10 @@ class SimAdapter:
         self._own_prints.append((event.ts_ns, fill.price, fill.qty))
 
     # -- order flow ------------------------------------------------------------
-    def submit(self, actions: list[Action]) -> None:
-        state = self.state()
+    def submit(self, actions: list[Action], state: MarketState | None = None) -> None:
+        # The gate runs even with no actions: it tracks peak PnL and the kill switch.
+        if state is None:
+            state = self.state()
         approved = self.gate.filter(
             actions, state.position, state.pnl_subticks, state.ref_mid, self.tracker,
             self.clock.now_ns,
@@ -169,10 +171,11 @@ class SimAdapter:
         if isinstance(event, BookTop):
             self._top = event
             self._refresh_market()
+        state = self.state()
         started = perf_counter_ns()
-        actions = self.strategy.on_event(event, self.state())
+        actions = self.strategy.on_event(event, state)
         self.decision_ns.append(perf_counter_ns() - started)
-        self.submit(actions)
+        self.submit(actions, state)  # strategies cannot change adapter state, so it is reused
 
     def _on_timer(self) -> None:
         self._refresh_market()
@@ -180,7 +183,7 @@ class SimAdapter:
         started = perf_counter_ns()
         actions = self.strategy.on_event(Timer(state.now_ns), state) + self.strategy.on_timer(state)
         self.decision_ns.append(perf_counter_ns() - started)
-        self.submit(actions)
+        self.submit(actions, state)
         self.quotes.append((state.now_ns, self.tracker.own_best_bid, self.tracker.own_best_ask))
         toxicity = getattr(self.strategy, "toxicity", None)
         if toxicity is not None and getattr(self.strategy, "cfg").use_toxicity:
