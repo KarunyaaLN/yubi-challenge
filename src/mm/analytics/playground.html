@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market-maker playground</title>
+<style>
+  :root {
+    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --ink-3: #8a8984;
+    --grid: #e6e5e1; --axis: #c9c8c2; --accent: #2a78d6; --bad: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #8f8e88;
+            --grid: #2c2c2a; --axis: #45443f; --accent: #3987e5; --bad: #e66767; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 18px 24px 6px; }
+  h1 { font-size: 20px; margin: 0 0 2px; }
+  .sub { color: var(--ink-2); margin: 0; }
+  .wrap { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 16px; padding: 14px 24px 32px; }
+  form, .card { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 14px; }
+  form { align-self: start; position: sticky; top: 12px; }
+  fieldset { border: 0; padding: 0; margin: 0 0 12px; }
+  legend { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+  label { display: grid; grid-template-columns: 1fr 110px; align-items: center; gap: 8px; margin: 5px 0; color: var(--ink-2); font-size: 13px; }
+  label.check { grid-template-columns: auto 1fr; }
+  input, select { font: inherit; color: var(--ink); background: var(--page); border: 1px solid var(--axis); border-radius: 6px; padding: 4px 6px; width: 100%; }
+  input[type=checkbox] { width: auto; }
+  input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hint { color: var(--ink-3); font-size: 12px; margin: 2px 0 8px; }
+  button { width: 100%; font: inherit; font-weight: 600; padding: 9px; border-radius: 8px; border: 1px solid var(--accent);
+           background: var(--accent); color: #fff; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: progress; }
+  #status { min-height: 20px; margin: 8px 0 0; font-size: 13px; color: var(--ink-2); }
+  #status.error { color: var(--bad); }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  td, th { border-bottom: 1px solid var(--grid); padding: 6px 8px; text-align: right; }
+  td:first-child, th:first-child { text-align: left; }
+  th { color: var(--ink-2); font-weight: 600; font-size: 12px; }
+  .meta { color: var(--ink-3); font-size: 12px; margin-top: 6px; }
+  iframe { width: 100%; height: 1180px; border: 1px solid var(--grid); border-radius: 10px; margin-top: 14px; background: var(--page); }
+  .empty { color: var(--ink-3); padding: 40px 0; text-align: center; }
+  @media (max-width: 860px) { .wrap { grid-template-columns: 1fr; } form { position: static; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Market-maker playground</h1>
+  <p class="sub">Choose a market, change who is in it, run it, and watch the agent trade. Runs locally; nothing leaves this machine.</p>
+</header>
+<div class="wrap">
+  <form id="form" autocomplete="off">
+    <fieldset>
+      <legend>Market</legend>
+      <label>Regime <select name="preset" id="preset"></select></label>
+      <label>Seed <input name="seed" type="number" min="0" step="1" value="1000"></label>
+      <label>Length (s) <input name="duration_s" type="number" min="5" max="120" step="5" value="60"></label>
+    </fieldset>
+    <fieldset>
+      <legend>Traders</legend>
+      <p class="hint">Leave blank for the regime's default mix (0–20 each).</p>
+      <div id="counts"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Our agent</legend>
+      <label>Strategy <select name="strategy" id="strategy"></select></label>
+      <label>Latency (ms) <input name="latency_ms" type="number" min="0.01" max="50" step="any" value="1"></label>
+      <label class="check"><input name="rivals" type="checkbox"> Add rival bots (fixed spread, penny jumper)</label>
+    </fieldset>
+    <button id="run" type="submit">Run</button>
+    <p id="status" role="status"></p>
+  </form>
+  <main>
+    <div class="card" id="results"><p class="empty">Press Run to simulate a market.</p></div>
+    <iframe id="replay" title="Replay of the run" hidden></iframe>
+  </main>
+</div>
+<script id="options" type="application/json">__OPTIONS__</script>
+<script>
+(() => {
+  const OPT = JSON.parse(document.getElementById('options').textContent);
+  const LABELS = { glft_tox: 'GLFT + toxicity (ours)', glft_plain: 'GLFT, no toxicity', fixed: 'Fixed spread', penny: 'Penny jumper' };
+  const KIND_LABELS = { noise: 'Noise traders', informed: 'Informed traders', momentum: 'Momentum traders', sniper: 'Latency snipers', lp: 'Liquidity providers' };
+  const $ = id => document.getElementById(id);
+  const opt = (sel, value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; sel.appendChild(o); };
+  OPT.presets.forEach(p => opt($('preset'), p, p.replace('_', ' ')));
+  $('preset').value = 'flash_crash';
+  OPT.strategies.forEach(s => opt($('strategy'), s, LABELS[s] || s));
+  for (const kind of OPT.kinds) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    Object.assign(input, { type: 'number', min: 0, max: 20, step: 1, placeholder: 'default' });
+    input.dataset.kind = kind;
+    label.append(document.createTextNode(KIND_LABELS[kind] || kind), input);
+    $('counts').appendChild(label);
+  }
+
+  const fmt = (x, d = 0) => x === null || x === undefined ? '–' : Number(x).toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  function showSummary(s) {
+    const card = $('results');
+    card.replaceChildren();
+    const table = document.createElement('table');
+    const head = table.insertRow();
+    for (const h of ['Strategy', 'PnL (ticks)', 'Max drawdown', 'Peak inventory', 'Lots filled', 'Fills vs informed']) {
+      const th = document.createElement('th'); th.textContent = h; head.appendChild(th);
+    }
+    for (const key of Object.keys(s.pnl)) {
+      const row = table.insertRow();
+      for (const v of [LABELS[key] || key, fmt(s.pnl[key], 1), fmt(s.max_drawdown[key], 1), fmt(s.peak_inventory[key]),
+                       fmt(s.lots_filled[key]), fmt(s.informed_share[key] * 100, 1) + '%']) {
+        row.insertCell().textContent = v;
+      }
+    }
+    const meta = document.createElement('p'); meta.className = 'meta';
+    meta.textContent = `Regime drawn for this seed: volatility ${s.regime.sigma} ticks/√s, jumps ${s.regime.jump_rate}/s, drift ${s.regime.drift} ticks/s · fill-log hash ${s.fill_log_hash}`;
+    card.append(table, meta);
+  }
+
+  $('form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const f = ev.target;
+    const body = {
+      preset: f.preset.value, strategy: f.strategy.value, rivals: f.rivals.checked,
+      seed: Number(f.seed.value), duration_s: Number(f.duration_s.value), latency_ms: Number(f.latency_ms.value),
+      counts: {},
+    };
+    for (const input of $('counts').querySelectorAll('input')) {
+      if (input.value !== '') body.counts[input.dataset.kind] = Number(input.value);
+    }
+    const status = $('status');
+    status.className = ''; status.textContent = 'Running the simulation…';
+    $('run').disabled = true;
+    const started = performance.now();
+    try {
+      const res = await fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.error || res.statusText);
+      showSummary(out.summary);
+      const frame = $('replay');
+      frame.hidden = false;
+      frame.srcdoc = out.html;
+      status.textContent = `Done in ${((performance.now() - started) / 1000).toFixed(1)} s. Press Play in the replay below.`;
+    } catch (err) {
+      status.className = 'error';
+      status.textContent = 'Could not run: ' + err.message;
+    } finally {
+      $('run').disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

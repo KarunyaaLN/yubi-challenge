@@ -91,11 +91,15 @@ def build_replay(result: RunResult, pid: str, step_ns: int = 100_000_000) -> dic
     }
 
 
+def render_replay(replays: dict[str, dict]) -> str:
+    """The replay page as one HTML string, data embedded."""
+    data = json.dumps(replays, separators=(",", ":")).replace("</", r"<\/")
+    return TEMPLATE.read_text(encoding="utf-8").replace("__REPLAY_DATA__", data)
+
+
 def write_replay(replays: dict[str, dict], out_dir: Path) -> Path:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    data = json.dumps(replays, separators=(",", ":")).replace("</", r"<\/")
-    page = TEMPLATE.read_text(encoding="utf-8").replace("__REPLAY_DATA__", data)
     path = out_dir / "replay.html"
-    path.write_text(page, encoding="utf-8")
+    path.write_text(render_replay(replays), encoding="utf-8")
     return path

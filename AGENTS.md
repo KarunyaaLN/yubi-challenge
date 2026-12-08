@@ -23,6 +23,11 @@ are in `README.md`; the write-up is `SUBMISSION.md`.
 - Exchange and matching: `src/mm/exchange/`; deterministic event loop: `src/mm/sim/clock.py`.
 - Invariant tests and what each proves: README section "Invariants and the tests that prove them".
 
+## Interactive tools
+
+`mm serve` (local playground at http://127.0.0.1:8000) and `mm stress` (PnL heatmaps over
+informed traders × latency, written to `out/stress.html`).
+
 ## Testing against your own bot
 
 `mm tournament --seeds 5 --add path/to/bot.py:ClassName` (template: `examples/example_bot.py`).

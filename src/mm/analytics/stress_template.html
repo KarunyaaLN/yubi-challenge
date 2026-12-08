@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stress map: informed traders x latency</title>
+<style>
+  :root { --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --ink-3: #8a8984; --grid: #e6e5e1; --axis: #c9c8c2; }
+  @media (prefers-color-scheme: dark) { :root { --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #8f8e88; --grid: #2c2c2a; --axis: #45443f; } }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 26px 0 8px; }
+  .sub { color: var(--ink-2); margin: 0 0 4px; }
+  .finding { font-size: 15px; margin: 12px 0 4px; }
+  .maps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .card { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 10px 12px; }
+  .card h3 { font-size: 13px; margin: 0 0 2px; }
+  .card p { color: var(--ink-2); font-size: 12px; margin: 0 0 6px; }
+  svg { display: block; width: 100%; height: auto; }
+  svg text { font-size: 11px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 12px; margin: 8px 0 0; }
+  .bar { height: 10px; width: 220px; border-radius: 3px; }
+  table { border-collapse: collapse; background: var(--surface); font-variant-numeric: tabular-nums; font-size: 13px; }
+  td, th { border: 1px solid var(--grid); padding: 4px 8px; text-align: right; }
+  td:first-child, th:first-child { text-align: left; }
+  .tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px;
+         padding: 8px 10px; font-size: 12px; display: none; z-index: 10; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+  .tip b { font-variant-numeric: tabular-nums; }
+  .tip .q { color: var(--ink-2); }
+  @media (max-width: 900px) { .maps { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Stress map: informed traders × our latency</h1>
+  <p class="sub" id="setup"></p>
+  <p class="finding" id="finding"></p>
+  <div class="maps" id="maps"></div>
+  <div class="legend"><span id="lo"></span><span class="bar" id="bar"></span><span id="hi"></span><span>ticks of PnL per run (grey = 0)</span></div>
+  <h2>Table view</h2>
+  <div id="tables"></div>
+</main>
+<div class="tip" id="tip" role="status"></div>
+<script id="stress-data" type="application/json">__STRESS_DATA__</script>
+<script>
+(() => {
+  const S = JSON.parse(document.getElementById('stress-data').textContent);
+  const NS = 'http://www.w3.org/2000/svg';
+  const LABELS = { glft_tox: 'GLFT + toxicity (ours)', glft_plain: 'GLFT, no toxicity', fixed: 'Fixed spread', penny: 'Penny jumper' };
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  // diverging: red (loss) <-> grey (0) <-> blue (gain)
+  const MID = dark ? [56, 56, 53] : [240, 239, 236], POS = dark ? [57, 135, 229] : [42, 120, 214], NEG = dark ? [230, 103, 103] : [208, 59, 59];
+  const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  const colour = (v, max) => { const t = Math.min(1, Math.abs(v) / (max || 1)); return mix(MID, v >= 0 ? POS : NEG, t); };
+  const rgb = c => `rgb(${c.join(',')})`;
+  const inkOn = c => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) > 150 ? '#0b0b0b' : '#ffffff';
+  const fmt = v => Number(v).toLocaleString('en', { maximumFractionDigits: 0 });
+  const el = (tag, attrs, parent) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); parent && parent.appendChild(n); return n; };
+  const tip = document.getElementById('tip');
+
+  const [A, B] = S.strategies;
+  const gridMax = Math.max(...S.strategies.flatMap(k => S.cells[k].flat().map(c => Math.abs(c.mean))));
+  document.getElementById('setup').textContent =
+    `Regime "${S.preset.replace('_', ' ')}", ${S.seeds.length} seeds per cell (same seeds in every cell), ${S.duration_s} s runs. Rows: informed traders in the market. Columns: our order latency (the sniper always reacts in 0.0001 ms).`;
+  if (S.edge) {
+    const cells = S.edge.flat(), ahead = cells.filter(c => c.mean > 0).length, sure = cells.filter(c => c.lo > 0).length;
+    document.getElementById('finding').textContent =
+      `${LABELS[A] || A} is ahead of ${LABELS[B] || B} in ${ahead} of ${cells.length} cells, and ahead with a 95% interval above zero in ${sure}.`;
+  }
+
+  function heatmap(title, note, grid, max) {
+    const card = document.createElement('div'); card.className = 'card';
+    const h = document.createElement('h3'); h.textContent = title;
+    const p = document.createElement('p'); p.textContent = note;
+    const rows = S.informed.length, cols = S.latency_ms.length;
+    const L = 46, T = 8, cw = 52, ch = 34, W = L + cols * cw + 6, H = T + rows * ch + 34;
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': title });
+    S.informed.forEach((n, i) => {
+      el('text', { x: L - 8, y: T + i * ch + ch / 2 + 4, 'text-anchor': 'end', fill: 'var(--ink-3)' }, svg).textContent = n;
+      S.latency_ms.forEach((lat, j) => {
+        const c = grid[i][j], col = colour(c.mean, max), x = L + j * cw, y = T + i * ch;
+        const r = el('rect', { x: x + 1, y: y + 1, width: cw - 2, height: ch - 2, rx: 3, fill: rgb(col) }, svg);
+        el('text', { x: x + cw / 2, y: y + ch / 2 + 4, 'text-anchor': 'middle', fill: inkOn(col), 'pointer-events': 'none' }, svg).textContent = fmt(c.mean);
+        r.addEventListener('pointermove', ev => {
+          tip.replaceChildren();
+          const head = document.createElement('div'); head.className = 'q'; head.textContent = `${n} informed · ${lat} ms latency`;
+          const val = document.createElement('div'); const b = document.createElement('b'); b.textContent = fmt(c.mean) + ' ticks';
+          val.append(b, document.createTextNode(' mean'));
+          const ci = document.createElement('div'); ci.className = 'q'; ci.textContent = `95% CI ${fmt(c.lo)} to ${fmt(c.hi)} · ${c.n} seeds`;
+          tip.append(head, val, ci); tip.style.display = 'block';
+          tip.style.left = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
+          tip.style.top = Math.min(ev.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px';
+          r.setAttribute('stroke', 'var(--ink)');
+        });
+        r.addEventListener('pointerleave', () => { tip.style.display = 'none'; r.removeAttribute('stroke'); });
+      });
+    });
+    S.latency_ms.forEach((lat, j) => {
+      el('text', { x: L + j * cw + cw / 2, y: T + rows * ch + 14, 'text-anchor': 'middle', fill: 'var(--ink-3)' }, svg).textContent = lat;
+    });
+    el('text', { x: L + (cols * cw) / 2, y: H - 2, 'text-anchor': 'middle', fill: 'var(--ink-2)' }, svg).textContent = 'our latency (ms)';
+    el('text', { x: 4, y: T + 10, fill: 'var(--ink-2)' }, svg).textContent = 'informed';
+    card.append(h, p, svg);
+    document.getElementById('maps').appendChild(card);
+  }
+
+  for (const k of S.strategies.slice(0, 2)) heatmap(LABELS[k] || k, 'Mean PnL per run, alone in the market', S.cells[k], gridMax);
+  if (S.edge) {
+    const em = Math.max(...S.edge.flat().map(c => Math.abs(c.mean)));
+    heatmap(`Difference: ${LABELS[A] || A} − ${LABELS[B] || B}`, 'Paired on identical seeds; blue = ours ahead (own colour scale)', S.edge, em);
+  }
+  const bar = document.getElementById('bar');
+  bar.style.background = `linear-gradient(90deg, ${rgb(NEG)}, ${rgb(MID)}, ${rgb(POS)})`;
+  document.getElementById('lo').textContent = '−' + fmt(gridMax);
+  document.getElementById('hi').textContent = '+' + fmt(gridMax);
+
+  // table view: the same numbers without colour
+  const wrap = document.getElementById('tables');
+  const tables = S.strategies.map(k => [LABELS[k] || k, S.cells[k]]).concat(S.edge ? [['Difference (paired)', S.edge]] : []);
+  for (const [name, grid] of tables) {
+    const cap = document.createElement('h3'); cap.textContent = name; cap.style.fontSize = '13px';
+    const t = document.createElement('table');
+    const hr = t.insertRow(); hr.insertCell().textContent = 'informed \\ latency (ms)';
+    S.latency_ms.forEach(l => { hr.insertCell().textContent = l; });
+    grid.forEach((row, i) => { const tr = t.insertRow(); tr.insertCell().textContent = S.informed[i];
+      row.forEach(c => { tr.insertCell().textContent = `${fmt(c.mean)} (${fmt(c.lo)}..${fmt(c.hi)})`; }); });
+    wrap.append(cap, t);
+  }
+})();
+</script>
+</body>
+</html>
