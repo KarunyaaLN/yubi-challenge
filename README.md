@@ -117,19 +117,29 @@ Exact numbers depend on how many seeds fit the budget; with a fixed seed count
 | `mm bench [--seeds 20] [--duration 120] [--out out]` | Same, fixed size (fully reproducible). |
 | `mm tournament [--seeds 10] [--duration 60] [--add FILE.py:CLASS]` | All strategies in one order book, across the six regimes; prints the leaderboard. |
 | `mm run --scenario configs/toxic.toml [--strategy glft_tox] [--seed N] [--duration S] [--add FILE.py:CLASS]` | One scenario, one strategy; prints every metric and the fill-log hash. |
-| `mm serve [--port 8000]` | Local playground web app at http://127.0.0.1:8000: pick a regime, trader mix, latency and strategy, run it, watch the replay. |
+| `mm serve [--port 8000] [--out out]` | Local dashboard at http://127.0.0.1:8000: **Live** (stream a market: order book, trade tape, live charts, pause, speed, inject a flash crash), **Playground** (run and replay) and **Results** (the generated pages). |
 | `mm stress [--preset toxic] [--seeds 5] [--informed 0,1,2,4,8] [--latency-ms 0.1,0.5,1,2,5,10]` | Stress map: PnL heatmaps over informed traders × our latency, ours vs the fixed-spread bot (`out/stress.html`). |
 
 Strategies: `glft_tox` (ours), `glft_plain` (ours without the toxicity layer, for ablation),
 `fixed` (constant spread), `penny` (one tick better than the best quote). Benchmark seeds start
 at 1000; development only used seeds below 1000. `python -m mm <command>` is equivalent to `mm <command>`.
 
-## Playground and stress map
+## Dashboard and stress map
 
-`mm serve` starts a local web app (standard library only, bound to 127.0.0.1). Choose a market
-regime, seed, run length, how many of each trader type, our latency and strategy, optionally add
-the rival bots, and press Run: about a second later you get a per-strategy summary and the replay
-of that exact run. Every input is bounded, so nothing you type can tie the machine up for long.
+`mm serve` starts a local dashboard (standard library only, bound to 127.0.0.1) with three tabs:
+
+- **Live** streams a market to the browser as it is simulated (server-sent events, 10 updates per
+  simulated second at the chosen speed): a 10-level order book ladder with our orders highlighted,
+  a trade tape that marks our fills and informed or sniper flow, and live charts of the true value,
+  our quotes, inventory, the toxicity estimate and PnL. Pause, change speed, or press
+  **Flash crash now** to drop the true value 40 ticks and watch the agent pull its quotes. Without
+  an injected crash a live run trades exactly like the batch run (same fill-log hash).
+- **Playground** runs a whole market at once (regime, seed, length, trader mix, latency, strategy,
+  rival bots) and shows the summary and the replay of that run.
+- **Results** shows `report.html`, `replay.html` and `stress.html` from the `out/` folder once
+  `mm all` or `mm stress` has written them.
+
+Every input is bounded, so nothing you type can tie the machine up for long.
 
 `mm stress` answers "how much do informed traders and slow reactions cost?". Each cell of the
 grid runs the same seeds with a different number of informed traders and a different order
@@ -277,7 +287,7 @@ already spent from its budget), `HYPOTHESIS_PROFILE` (`ci` default, or `dev`).
 | Contributor | GitHub | Contribution |
 |---|---|---|
 | Karunyaa LN | [@KarunyaaLN](https://github.com/KarunyaaLN) | Project owner; Yubi Engineering Campus Challenge submission (Problem 3) |
-| Kishaunjith S | [@kishaunjith-S](https://github.com/kishaunjith-S) | Contributor: contributing and architecture guides, local playground (`mm serve`), stress map (`mm stress`) |
+| Kishaunjith S | [@kishaunjith-S](https://github.com/kishaunjith-S) | Contributor: contributing and architecture guides, live dashboard and playground (`mm serve`), stress map (`mm stress`) |
 
 Built with [Claude Code](https://claude.com/claude-code) as an AI pair programmer; every flaw it
 introduced that we caught is recorded in [`docs/ai-audit-log.md`](docs/ai-audit-log.md).
