@@ -226,3 +226,6 @@ __marimo__/
 out/
 .superpowers/
 .hypothesis/
+
+# local editor/preview config
+.claude/
