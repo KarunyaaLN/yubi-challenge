@@ -84,7 +84,7 @@ class LiveSession:
 
         bids, asks = levels(Side.BUY), levels(Side.SELL)
         fills = sim.result.fills
-        kinds = sim.result.kinds
+        kinds = {pid: (pid if kind == "mm" else kind) for pid, kind in sim.result.kinds.items()}
         new = fills[self._seen_fills:]
         self._seen_fills = len(fills)
         trades = [{

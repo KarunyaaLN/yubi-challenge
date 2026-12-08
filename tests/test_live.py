@@ -73,3 +73,9 @@ def test_speed_is_bounded():
     s.set_speed(0)
     assert s.speed == 0.25
 
+
+
+def test_tape_names_each_market_maker_by_strategy():
+    s = session(preset="volatile", rivals=True)
+    names = {t[side] for f in drain(s) for t in f["trades"] for side in ("taker", "maker")}
+    assert "mm" not in names and {"glft_tox", "fixed", "penny"} & names
