@@ -252,6 +252,8 @@ already spent from its budget), `HYPOTHESIS_PROFILE` (`ci` default, or `dev`).
 ## Documents
 
 - `SUBMISSION.md`: the challenge write-up (problem, approach, maths, invariants, benchmarks, trade-offs, AI audit).
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): units, the event loop, the life of an order, data structures.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): setup, ground rules, checks, and how to add strategies, traders or regimes.
 - `docs/superpowers/specs/2026-12-04-adversarial-market-maker-design.md`: design and rationale.
 - `docs/superpowers/plans/2026-12-04-adversarial-market-maker.md`: implementation plan.
 - `docs/ai-audit-log.md`: every AI-introduced flaw we caught, with diagnosis and fix.
