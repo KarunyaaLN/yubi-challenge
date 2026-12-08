@@ -100,6 +100,13 @@ def main(argv: list[str] | None = None) -> int:
     tour = sub.add_parser("tournament", help="all strategies in one book")
     tour.add_argument("--seeds", type=int, default=10)
     tour.add_argument("--duration", type=float, default=60.0)
+    stress = sub.add_parser("stress", help="heatmaps of PnL over informed traders x our latency")
+    stress.add_argument("--preset", default="toxic")
+    stress.add_argument("--seeds", type=int, default=5)
+    stress.add_argument("--duration", type=float, default=60.0)
+    stress.add_argument("--informed", default="0,1,2,4,8", help="comma-separated informed-trader counts")
+    stress.add_argument("--latency-ms", default="0.1,0.5,1,2,5,10", help="comma-separated latencies (ms)")
+    stress.add_argument("--out", type=Path, default=Path("out"))
     serve = sub.add_parser("serve", help="local playground web app (http://127.0.0.1:8000)")
     serve.add_argument("--port", type=int, default=8000)
     for p in (bench, everything):
@@ -125,6 +132,19 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "tournament":
         seeds = list(range(FIRST_SEED, FIRST_SEED + args.seeds))
         _print_board(run_tournament(list(PRESETS), seeds, args.duration, KEYS + added))
+    elif args.command == "stress":
+        from mm.runner.stress import run_stress, write_stress
+
+        if args.preset not in PRESETS:
+            parser.error(f"--preset must be one of {', '.join(PRESETS)}")
+        try:
+            informed = tuple(int(x) for x in args.informed.split(","))
+            latency = tuple(float(x) for x in args.latency_ms.split(","))
+        except ValueError:
+            parser.error("--informed and --latency-ms take comma-separated numbers")
+        seeds = list(range(FIRST_SEED, FIRST_SEED + args.seeds))
+        result = run_stress(args.preset, seeds, args.duration, ["glft_tox", "fixed"], informed, latency)
+        print(f"stress map: {write_stress(result, args.out)}")
     elif args.command == "serve":
         from mm.playground import make_server
 
