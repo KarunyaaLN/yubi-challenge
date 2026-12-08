@@ -115,6 +115,15 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, page.encode(), "text/html; charset=utf-8")
         elif url.path == "/api/live":
             self._stream(parse_qs(url.query))
+        elif url.path == "/api/results":
+            out_dir = self.server.out_dir
+            self._json(200, {name: (out_dir / name).is_file() for name in RESULT_FILES})
+        elif url.path.startswith("/out/") and url.path[5:] in RESULT_FILES:
+            path = self.server.out_dir / url.path[5:]
+            if path.is_file():
+                self._send(200, path.read_bytes(), "text/html; charset=utf-8")
+            else:
+                self._json(404, {"error": f"{path.name} not generated yet"})
         else:
             self._json(404, {"error": "not found"})
 
@@ -249,7 +258,11 @@ def query_to_body(query: dict) -> dict:
     return body
 
 
-def make_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:
+RESULT_FILES = ("report.html", "replay.html", "stress.html")  # the only files served from out/
+
+
+def make_server(host: str = "127.0.0.1", port: int = 8000, out_dir: Path = Path("out")) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer((host, port), _Handler)
     server.daemon_threads = True
+    server.out_dir = Path(out_dir)
     return server
