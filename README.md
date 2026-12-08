@@ -271,3 +271,13 @@ already spent from its budget), `HYPOTHESIS_PROFILE` (`ci` default, or `dev`).
 - `docs/superpowers/specs/2026-12-04-adversarial-market-maker-design.md`: design and rationale.
 - `docs/superpowers/plans/2026-12-04-adversarial-market-maker.md`: implementation plan.
 - `docs/ai-audit-log.md`: every AI-introduced flaw we caught, with diagnosis and fix.
+
+## Credits
+
+| Contributor | GitHub | Contribution |
+|---|---|---|
+| Karunyaa LN | [@KarunyaaLN](https://github.com/KarunyaaLN) | Project owner; Yubi Engineering Campus Challenge submission (Problem 3) |
+| Kishaunjith S | [@kishaunjith-S](https://github.com/kishaunjith-S) | Contributor: contributing and architecture guides, local playground (`mm serve`), stress map (`mm stress`) |
+
+Built with [Claude Code](https://claude.com/claude-code) as an AI pair programmer; every flaw it
+introduced that we caught is recorded in [`docs/ai-audit-log.md`](docs/ai-audit-log.md).
