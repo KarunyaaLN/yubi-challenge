@@ -117,10 +117,24 @@ Exact numbers depend on how many seeds fit the budget; with a fixed seed count
 | `mm bench [--seeds 20] [--duration 120] [--out out]` | Same, fixed size (fully reproducible). |
 | `mm tournament [--seeds 10] [--duration 60] [--add FILE.py:CLASS]` | All strategies in one order book, across the six regimes; prints the leaderboard. |
 | `mm run --scenario configs/toxic.toml [--strategy glft_tox] [--seed N] [--duration S] [--add FILE.py:CLASS]` | One scenario, one strategy; prints every metric and the fill-log hash. |
+| `mm serve [--port 8000]` | Local playground web app at http://127.0.0.1:8000: pick a regime, trader mix, latency and strategy, run it, watch the replay. |
+| `mm stress [--preset toxic] [--seeds 5] [--informed 0,1,2,4,8] [--latency-ms 0.1,0.5,1,2,5,10]` | Stress map: PnL heatmaps over informed traders × our latency, ours vs the fixed-spread bot (`out/stress.html`). |
 
 Strategies: `glft_tox` (ours), `glft_plain` (ours without the toxicity layer, for ablation),
 `fixed` (constant spread), `penny` (one tick better than the best quote). Benchmark seeds start
 at 1000; development only used seeds below 1000. `python -m mm <command>` is equivalent to `mm <command>`.
+
+## Playground and stress map
+
+`mm serve` starts a local web app (standard library only, bound to 127.0.0.1). Choose a market
+regime, seed, run length, how many of each trader type, our latency and strategy, optionally add
+the rival bots, and press Run: about a second later you get a per-strategy summary and the replay
+of that exact run. Every input is bounded, so nothing you type can tie the machine up for long.
+
+`mm stress` answers "how much do informed traders and slow reactions cost?". Each cell of the
+grid runs the same seeds with a different number of informed traders and a different order
+latency for our agent; the page shows our PnL, the fixed-spread bot's PnL, and the paired
+difference, with 95% intervals on hover and a plain table underneath.
 
 ## Plug in your own bot
 
