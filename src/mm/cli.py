@@ -100,6 +100,8 @@ def main(argv: list[str] | None = None) -> int:
     tour = sub.add_parser("tournament", help="all strategies in one book")
     tour.add_argument("--seeds", type=int, default=10)
     tour.add_argument("--duration", type=float, default=60.0)
+    serve = sub.add_parser("serve", help="local playground web app (http://127.0.0.1:8000)")
+    serve.add_argument("--port", type=int, default=8000)
     for p in (bench, everything):
         p.add_argument("--out", type=Path, default=Path("out"))
     for p in (one, tour):
@@ -123,6 +125,17 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "tournament":
         seeds = list(range(FIRST_SEED, FIRST_SEED + args.seeds))
         _print_board(run_tournament(list(PRESETS), seeds, args.duration, KEYS + added))
+    elif args.command == "serve":
+        from mm.playground import make_server
+
+        server = make_server(port=args.port)
+        print(f"playground: http://127.0.0.1:{server.server_address[1]}  (Ctrl+C to stop)")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
     elif args.command == "bench":
         _full(args.seeds, args.duration, args.out)
     else:
