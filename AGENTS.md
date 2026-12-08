@@ -17,6 +17,7 @@ are in `README.md`; the write-up is `SUBMISSION.md`.
 
 ## Where to look
 
+- How it fits together: `docs/ARCHITECTURE.md`. How to change it safely: `CONTRIBUTING.md`.
 - Strategy: `src/mm/agent/market_maker.py` (quoting maths in `quoting.py`, online estimates in `estimators.py`).
 - Risk limits and the gate every action passes: `src/mm/risk/`.
 - Exchange and matching: `src/mm/exchange/`; deterministic event loop: `src/mm/sim/clock.py`.
