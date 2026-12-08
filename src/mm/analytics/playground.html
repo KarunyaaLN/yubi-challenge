@@ -3,152 +3,426 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Market-maker playground</title>
+<title>Market-maker dashboard</title>
 <style>
   :root {
-    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --ink-3: #8a8984;
-    --grid: #e6e5e1; --axis: #c9c8c2; --accent: #2a78d6; --bad: #d03b3b;
+    --page: #f9f9f7; --surface: #fcfcfb; --raised: #ffffff; --ink: #0b0b0b; --ink-2: #52514e; --ink-3: #8a8984;
+    --grid: #e6e5e1; --axis: #c9c8c2; --accent: #2a78d6; --bid: #2a78d6; --ask: #eb6834; --informed: #eda100;
+    --good: #0ca30c; --bad: #d03b3b; --value: #52514e;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #8f8e88;
-            --grid: #2c2c2a; --axis: #45443f; --accent: #3987e5; --bad: #e66767; }
+    :root { --page: #0d0d0d; --surface: #1a1a19; --raised: #222220; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #8f8e88;
+            --grid: #2c2c2a; --axis: #45443f; --accent: #3987e5; --bid: #3987e5; --ask: #d95926; --informed: #c98500;
+            --good: #0ca30c; --bad: #e66767; --value: #c3c2b7; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { padding: 18px 24px 6px; }
-  h1 { font-size: 20px; margin: 0 0 2px; }
-  .sub { color: var(--ink-2); margin: 0; }
-  .wrap { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 16px; padding: 14px 24px 32px; }
-  form, .card { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 14px; }
-  form { align-self: start; position: sticky; top: 12px; }
-  fieldset { border: 0; padding: 0; margin: 0 0 12px; }
-  legend { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
-  label { display: grid; grid-template-columns: 1fr 110px; align-items: center; gap: 8px; margin: 5px 0; color: var(--ink-2); font-size: 13px; }
-  label.check { grid-template-columns: auto 1fr; }
-  input, select { font: inherit; color: var(--ink); background: var(--page); border: 1px solid var(--axis); border-radius: 6px; padding: 4px 6px; width: 100%; }
-  input[type=checkbox] { width: auto; }
-  input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .hint { color: var(--ink-3); font-size: 12px; margin: 2px 0 8px; }
-  button { width: 100%; font: inherit; font-weight: 600; padding: 9px; border-radius: 8px; border: 1px solid var(--accent);
-           background: var(--accent); color: #fff; cursor: pointer; }
-  button:disabled { opacity: .6; cursor: progress; }
-  #status { min-height: 20px; margin: 8px 0 0; font-size: 13px; color: var(--ink-2); }
-  #status.error { color: var(--bad); }
-  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-  td, th { border-bottom: 1px solid var(--grid); padding: 6px 8px; text-align: right; }
-  td:first-child, th:first-child { text-align: left; }
-  th { color: var(--ink-2); font-weight: 600; font-size: 12px; }
-  .meta { color: var(--ink-3); font-size: 12px; margin-top: 6px; }
-  iframe { width: 100%; height: 1180px; border: 1px solid var(--grid); border-radius: 10px; margin-top: 14px; background: var(--page); }
-  .empty { color: var(--ink-3); padding: 40px 0; text-align: center; }
-  @media (max-width: 860px) { .wrap { grid-template-columns: 1fr; } form { position: static; } }
+  header { display: flex; align-items: center; gap: 18px; padding: 12px 20px; border-bottom: 1px solid var(--grid); background: var(--surface); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 16px; margin: 0; white-space: nowrap; }
+  nav { display: flex; gap: 4px; }
+  nav button { font: inherit; border: 0; background: none; color: var(--ink-2); padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+  nav button[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--ink); font-weight: 600; }
+  .panel { padding: 16px 20px 32px; }
+  .panel[hidden] { display: none; }
+  .bar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 10px 12px; }
+  .bar label { display: grid; gap: 2px; font-size: 12px; color: var(--ink-2); }
+  .bar label.check { display: flex; align-items: center; gap: 6px; padding-bottom: 6px; }
+  input, select { font: inherit; color: var(--ink); background: var(--page); border: 1px solid var(--axis); border-radius: 6px; padding: 5px 7px; }
+  input[type=number] { width: 84px; }
+  button.primary, button.ghost, button.danger { font: inherit; font-weight: 600; padding: 7px 14px; border-radius: 8px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border: 1px solid var(--accent); }
+  button.ghost { background: var(--page); color: var(--ink); border: 1px solid var(--axis); }
+  button.danger { background: var(--page); color: var(--bad); border: 1px solid var(--bad); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .status { display: flex; align-items: center; gap: 12px; margin: 10px 2px; color: var(--ink-2); font-size: 13px; }
+  .progress { flex: 1; height: 6px; background: var(--grid); border-radius: 3px; overflow: hidden; max-width: 420px; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--accent); }
+  .live { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 10px 12px; }
+  .card h2 { font-size: 13px; margin: 0 0 6px; display: flex; justify-content: space-between; }
+  .card h2 span { color: var(--ink-3); font-weight: 400; }
+  .ladder { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+  .ladder td { padding: 2px 6px; height: 22px; }
+  .ladder td.own { width: 34px; text-align: right; font-weight: 700; }
+  .ladder td.px { width: 64px; text-align: right; }
+  .ladder td.sz { position: relative; }
+  .ladder td.sz i { position: absolute; left: 4px; top: 4px; bottom: 4px; border-radius: 3px; opacity: .28; }
+  .ladder td.sz b { position: relative; font-weight: 500; padding-left: 6px; }
+  .ladder tr.ask td.px { color: var(--ask); } .ladder tr.ask td.sz i { background: var(--ask); }
+  .ladder tr.bid td.px { color: var(--bid); } .ladder tr.bid td.sz i { background: var(--bid); }
+  .ladder tr.mine td { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+  .ladder tr.spread td { text-align: center; color: var(--ink-3); font-size: 12px; border-top: 1px dashed var(--grid); border-bottom: 1px dashed var(--grid); }
+  .tape { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: hidden; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+  .tape li { display: grid; grid-template-columns: 52px 16px 56px 34px 1fr; gap: 4px; padding: 3px 0; border-bottom: 1px solid var(--grid); }
+  .tape li.new { animation: flash .9s ease-out; }
+  .tape li.ours { font-weight: 700; }
+  .tape .tag { color: var(--ink-3); font-size: 11.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tape .tag.inf { color: var(--informed); font-weight: 600; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+  .tile { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 12px; }
+  .tile .k { color: var(--ink-2); font-size: 12px; } .tile .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .n { color: var(--ink-3); font-size: 11.5px; }
+  .v.up { color: var(--good); } .v.down { color: var(--bad); }
+  canvas { display: block; width: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--ink-2); font-size: 12px; }
+  .legend i { display: inline-block; width: 14px; border-top: 2px solid; vertical-align: middle; margin-right: 4px; }
+  .events { list-style: none; margin: 0; padding: 0; max-height: 160px; overflow: auto; font-size: 12.5px; }
+  .events li { padding: 4px 0; border-bottom: 1px solid var(--grid); }
+  .events time { color: var(--ink-3); margin-right: 8px; font-variant-numeric: tabular-nums; }
+  table.summary { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  table.summary td, table.summary th { border-bottom: 1px solid var(--grid); padding: 6px 8px; text-align: right; }
+  table.summary td:first-child, table.summary th:first-child { text-align: left; }
+  table.summary th { color: var(--ink-2); font-size: 12px; }
+  .empty { color: var(--ink-3); padding: 28px 0; text-align: center; }
+  iframe { width: 100%; height: 1180px; border: 1px solid var(--grid); border-radius: 10px; background: var(--page); margin-top: 12px; }
+  .results-nav { display: flex; gap: 8px; margin-bottom: 4px; }
+  .muted { color: var(--ink-3); }
+  @media (max-width: 1000px) { .live { grid-template-columns: 1fr; } .tiles { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
 <body>
 <header>
-  <h1>Market-maker playground</h1>
-  <p class="sub">Choose a market, change who is in it, run it, and watch the agent trade. Runs locally; nothing leaves this machine.</p>
+  <h1>Market-maker dashboard</h1>
+  <nav role="tablist" aria-label="Views">
+    <button role="tab" aria-selected="true" data-tab="live">Live</button>
+    <button role="tab" aria-selected="false" data-tab="play">Playground</button>
+    <button role="tab" aria-selected="false" data-tab="results">Results</button>
+  </nav>
 </header>
-<div class="wrap">
-  <form id="form" autocomplete="off">
-    <fieldset>
-      <legend>Market</legend>
-      <label>Regime <select name="preset" id="preset"></select></label>
-      <label>Seed <input name="seed" type="number" min="0" step="1" value="1000"></label>
-      <label>Length (s) <input name="duration_s" type="number" min="5" max="120" step="5" value="60"></label>
-    </fieldset>
-    <fieldset>
-      <legend>Traders</legend>
-      <p class="hint">Leave blank for the regime's default mix (0–20 each).</p>
-      <div id="counts"></div>
-    </fieldset>
-    <fieldset>
-      <legend>Our agent</legend>
-      <label>Strategy <select name="strategy" id="strategy"></select></label>
-      <label>Latency (ms) <input name="latency_ms" type="number" min="0.01" max="50" step="any" value="1"></label>
-      <label class="check"><input name="rivals" type="checkbox"> Add rival bots (fixed spread, penny jumper)</label>
-    </fieldset>
-    <button id="run" type="submit">Run</button>
-    <p id="status" role="status"></p>
+
+<!-- ======================= LIVE ======================= -->
+<section class="panel" id="tab-live" role="tabpanel">
+  <form class="bar" id="live-form" autocomplete="off">
+    <label>Regime <select name="preset" class="presets"></select></label>
+    <label>Seed <input name="seed" type="number" min="0" step="1" value="1000"></label>
+    <label>Length (s) <input name="duration_s" type="number" min="5" max="120" step="5" value="60"></label>
+    <label>Informed traders <input name="informed" type="number" min="0" max="20" step="1" placeholder="default"></label>
+    <label>Strategy <select name="strategy" class="strategies"></select></label>
+    <label class="check"><input name="rivals" type="checkbox"> Rival bots</label>
+    <button class="primary" id="live-start" type="submit">Start</button>
+    <button class="ghost" id="live-pause" type="button" disabled>Pause</button>
+    <label>Speed <select id="live-speed"><option>1</option><option selected>2</option><option>5</option><option>10</option><option>25</option></select></label>
+    <button class="danger" id="live-crash" type="button" disabled title="Drop the true value by 40 ticks right now">Flash crash now</button>
   </form>
-  <main>
-    <div class="card" id="results"><p class="empty">Press Run to simulate a market.</p></div>
-    <iframe id="replay" title="Replay of the run" hidden></iframe>
-  </main>
-</div>
+  <div class="status"><span id="live-clock">Ready</span><span class="progress"><i id="live-progress"></i></span><span id="live-msg" class="muted">Press Start to stream a market.</span></div>
+  <div class="live">
+    <div>
+      <div class="card"><h2>Order book <span>our orders highlighted</span></h2><table class="ladder" id="ladder" aria-label="Order book ladder"></table></div>
+      <div class="card" style="margin-top:12px"><h2>Trades <span>bold = ours · amber = informed or sniper</span></h2><ul class="tape" id="tape"></ul></div>
+    </div>
+    <div>
+      <div class="tiles">
+        <div class="tile"><div class="k">PnL (ticks)</div><div class="v" id="k-pnl">0</div><div class="n">marked to the market mid</div></div>
+        <div class="tile"><div class="k">Position (lots)</div><div class="v" id="k-pos">0</div><div class="n" id="k-cap">cap ±50</div></div>
+        <div class="tile"><div class="k">Toxicity α</div><div class="v" id="k-alpha">–</div><div class="n">withdraws above 0.6</div></div>
+        <div class="tile"><div class="k">Our spread (ticks)</div><div class="v" id="k-spread">–</div><div class="n" id="k-quotes">no quotes</div></div>
+      </div>
+      <div class="card"><h2>Price <span class="legend"><span><i style="border-color:var(--value)"></i>true value</span><span><i style="border-color:var(--bid)"></i>our bid</span><span><i style="border-color:var(--ask)"></i>our ask</span><span><i style="border-color:var(--informed);border-top-style:dotted"></i>our fill vs informed</span></span></h2><canvas id="c-price" height="230"></canvas></div>
+      <div class="tiles" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:10px">
+        <div class="card"><h2>Inventory <span>cap dashed</span></h2><canvas id="c-inv" height="120"></canvas></div>
+        <div class="card"><h2>Toxicity α <span>0.6 dashed</span></h2><canvas id="c-alpha" height="120"></canvas></div>
+        <div class="card"><h2>PnL <span>ticks</span></h2><canvas id="c-pnl" height="120"></canvas></div>
+      </div>
+      <div class="card"><h2>What happened</h2><ul class="events" id="events"><li class="muted">Jumps, withdrawals and crashes appear here.</li></ul></div>
+      <div class="card" id="live-summary" style="margin-top:12px" hidden></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= PLAYGROUND ======================= -->
+<section class="panel" id="tab-play" role="tabpanel" hidden>
+  <form class="bar" id="play-form" autocomplete="off">
+    <label>Regime <select name="preset" class="presets"></select></label>
+    <label>Seed <input name="seed" type="number" min="0" step="1" value="1000"></label>
+    <label>Length (s) <input name="duration_s" type="number" min="5" max="120" step="5" value="60"></label>
+    <span id="play-counts" style="display:contents"></span>
+    <label>Strategy <select name="strategy" class="strategies"></select></label>
+    <label>Latency (ms) <input name="latency_ms" type="number" min="0.01" max="50" step="any" value="1"></label>
+    <label class="check"><input name="rivals" type="checkbox"> Rival bots</label>
+    <button class="primary" id="play-run" type="submit">Run</button>
+  </form>
+  <div class="status"><span id="play-status" class="muted">Runs the whole market at once, then shows the summary and the replay.</span></div>
+  <div class="card" id="play-results"><p class="empty">Press Run to simulate a market.</p></div>
+  <iframe id="play-replay" title="Replay of the run" hidden></iframe>
+</section>
+
+<!-- ======================= RESULTS ======================= -->
+<section class="panel" id="tab-results" role="tabpanel" hidden>
+  <div class="results-nav" id="results-nav"></div>
+  <p class="muted" id="results-note"></p>
+  <iframe id="results-frame" title="Generated results" hidden></iframe>
+</section>
+
 <script id="options" type="application/json">__OPTIONS__</script>
 <script>
 (() => {
   const OPT = JSON.parse(document.getElementById('options').textContent);
   const LABELS = { glft_tox: 'GLFT + toxicity (ours)', glft_plain: 'GLFT, no toxicity', fixed: 'Fixed spread', penny: 'Penny jumper' };
-  const KIND_LABELS = { noise: 'Noise traders', informed: 'Informed traders', momentum: 'Momentum traders', sniper: 'Latency snipers', lp: 'Liquidity providers' };
+  const KIND_LABELS = { noise: 'Noise', informed: 'Informed', momentum: 'Momentum', sniper: 'Snipers', lp: 'Liquidity' };
   const $ = id => document.getElementById(id);
+  const fmt = (x, d = 0) => x === null || x === undefined || Number.isNaN(x) ? '–' : Number(x).toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const opt = (sel, value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; sel.appendChild(o); };
-  OPT.presets.forEach(p => opt($('preset'), p, p.replace('_', ' ')));
-  $('preset').value = 'flash_crash';
-  OPT.strategies.forEach(s => opt($('strategy'), s, LABELS[s] || s));
-  for (const kind of OPT.kinds) {
-    const label = document.createElement('label');
-    const input = document.createElement('input');
-    Object.assign(input, { type: 'number', min: 0, max: 20, step: 1, placeholder: 'default' });
-    input.dataset.kind = kind;
-    label.append(document.createTextNode(KIND_LABELS[kind] || kind), input);
-    $('counts').appendChild(label);
+  document.querySelectorAll('.presets').forEach(sel => { OPT.presets.forEach(p => opt(sel, p, p.replace('_', ' '))); sel.value = 'flash_crash'; });
+  document.querySelectorAll('.strategies').forEach(sel => OPT.strategies.forEach(s => opt(sel, s, LABELS[s] || s)));
+
+  // ---------------- tabs ----------------
+  const tabs = [...document.querySelectorAll('nav [role=tab]')];
+  function show(name) {
+    tabs.forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+    for (const id of ['live', 'play', 'results']) $('tab-' + id).hidden = id !== name;
+    if (name === 'results') loadResults();
+    if (name === 'live') resizeCanvases();
+  }
+  tabs.forEach(t => t.addEventListener('click', () => show(t.dataset.tab)));
+
+  // ---------------- canvas charts ----------------
+  const charts = {};
+  function resizeCanvases() {
+    for (const c of document.querySelectorAll('canvas')) {
+      const dpr = devicePixelRatio || 1, w = c.clientWidth, h = Number(c.getAttribute('height'));
+      if (!w) continue;
+      c.width = w * dpr; c.height = h * dpr; c.style.height = h + 'px';
+      c.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    draw();
+  }
+  addEventListener('resize', resizeCanvases);
+
+  function plot(id, series, opts) {
+    const c = $(id), ctx = c.getContext('2d'), W = c.clientWidth, H = Number(c.getAttribute('height'));
+    if (!W) return;
+    ctx.clearRect(0, 0, W, H);
+    const L = 48, R = W - 8, T = 8, B = H - 18;
+    const vals = series.flatMap(s => s.y.filter(v => v !== null && v !== undefined)).concat(opts.include || []);
+    if (!vals.length) return;
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    if (opts.lo !== undefined) lo = Math.min(lo, opts.lo);
+    if (opts.hi !== undefined) hi = Math.max(hi, opts.hi);
+    if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
+    const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+    const x = t => L + (t / live.duration) * (R - L), y = v => B - (v - lo) / (hi - lo) * (B - T);
+    ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = css('--ink-3'); ctx.strokeStyle = css('--grid'); ctx.lineWidth = 1;
+    for (let k = 0; k <= 3; k++) {
+      const v = lo + (hi - lo) * k / 3, yy = Math.round(y(v)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(L, yy); ctx.lineTo(R, yy); ctx.stroke();
+      ctx.textAlign = 'right'; ctx.fillText(fmt(v, opts.d || 0), L - 6, yy + 4);
+    }
+    ctx.textAlign = 'center';
+    for (let s = 0; s <= live.duration; s += live.duration > 60 ? 20 : 10) ctx.fillText(s + 's', x(s), H - 4);
+    for (const ref of opts.refs || []) {
+      ctx.setLineDash([4, 4]); ctx.strokeStyle = css('--ink-3');
+      ctx.beginPath(); ctx.moveTo(L, y(ref)); ctx.lineTo(R, y(ref)); ctx.stroke(); ctx.setLineDash([]);
+    }
+    for (const s of series) {
+      ctx.strokeStyle = css(s.color); ctx.lineWidth = s.width || 2; ctx.beginPath();
+      let open = false;
+      s.y.forEach((v, i) => {
+        if (v === null || v === undefined) { open = false; return; }
+        const X = x(live.t[i]), Y = y(v);
+        if (!open) { ctx.moveTo(X, Y); open = true; } else if (s.step) { ctx.lineTo(X, y(s.y[i - 1] ?? v)); ctx.lineTo(X, Y); } else ctx.lineTo(X, Y);
+      });
+      ctx.stroke();
+    }
+    for (const d of opts.dots || []) {
+      ctx.beginPath(); ctx.arc(x(d.t), y(d.price), d.informed ? 4 : 3, 0, Math.PI * 2);
+      ctx.fillStyle = d.informed ? css('--informed') : css('--surface');
+      ctx.strokeStyle = d.informed ? css('--surface') : css('--ink-3'); ctx.lineWidth = 1.2; ctx.fill(); ctx.stroke();
+    }
+    if (live.t.length) {
+      const X = x(live.t.at(-1)); ctx.strokeStyle = css('--ink-3'); ctx.globalAlpha = .6;
+      ctx.beginPath(); ctx.moveTo(X, T); ctx.lineTo(X, B); ctx.stroke(); ctx.globalAlpha = 1;
+    }
   }
 
-  const fmt = (x, d = 0) => x === null || x === undefined ? '–' : Number(x).toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d });
+  // ---------------- live session ----------------
+  const live = { es: null, id: null, duration: 60, t: [], value: [], bid: [], ask: [], pos: [], alpha: [], pnl: [], fills: [], paused: false, pending: false, last: null };
+  function reset(duration) {
+    Object.assign(live, { duration, t: [], value: [], bid: [], ask: [], pos: [], alpha: [], pnl: [], fills: [], paused: false, last: null });
+    $('tape').replaceChildren(); $('events').replaceChildren(); $('live-summary').hidden = true;
+    $('ladder').replaceChildren(); draw();
+  }
 
-  function showSummary(s) {
-    const card = $('results');
-    card.replaceChildren();
-    const table = document.createElement('table');
-    const head = table.insertRow();
-    for (const h of ['Strategy', 'PnL (ticks)', 'Max drawdown', 'Peak inventory', 'Lots filled', 'Fills vs informed']) {
-      const th = document.createElement('th'); th.textContent = h; head.appendChild(th);
+  function draw() {
+    plot('c-price', [{ y: live.value, color: '--value', width: 1.5 }, { y: live.bid, color: '--bid', step: true }, { y: live.ask, color: '--ask', step: true }],
+         { dots: live.fills });
+    const q = live.last ? live.last.q_max : 50;
+    plot('c-inv', [{ y: live.pos, color: '--accent', step: true }], { refs: [-q, q], lo: -q, hi: q });
+    plot('c-alpha', [{ y: live.alpha, color: '--accent' }], { refs: [0.6], lo: 0, hi: 1, d: 1 });
+    plot('c-pnl', [{ y: live.pnl, color: '--accent' }], { refs: [0], include: [0] });
+  }
+
+  function renderLadder(f) {
+    const table = $('ladder'); table.replaceChildren();
+    const maxQ = Math.max(1, ...f.bids.map(l => l[1]), ...f.asks.map(l => l[1]));
+    const row = (cls, [px, qty, own]) => {
+      const tr = table.insertRow(); tr.className = cls + (own ? ' mine' : '');
+      const o = tr.insertCell(); o.className = 'own'; o.textContent = own ? own : '';
+      const p = tr.insertCell(); p.className = 'px'; p.textContent = fmt(px);
+      const s = tr.insertCell(); s.className = 'sz';
+      const bar = document.createElement('i'); bar.style.width = `calc(${(qty / maxQ) * 100}% - 8px)`;
+      const b = document.createElement('b'); b.textContent = qty;
+      s.append(bar, b);
+    };
+    for (let i = 9; i >= 0; i--) f.asks[i] ? row('ask', f.asks[i]) : row('ask blank', ['', '', 0]);
+    const mid = table.insertRow(); mid.className = 'spread';
+    const cell = mid.insertCell(); cell.colSpan = 3;
+    cell.textContent = f.bids.length && f.asks.length ? `spread ${f.asks[0][0] - f.bids[0][0]} · mid ${fmt(f.mid, 1)} · true value ${fmt(f.value, 1)}` : `one-sided book · true value ${fmt(f.value, 1)}`;
+    for (let i = 0; i < 10; i++) f.bids[i] ? row('bid', f.bids[i]) : row('bid blank', ['', '', 0]);
+    table.querySelectorAll('tr.blank td').forEach(td => { td.textContent = ''; });
+  }
+
+  function addTrades(trades) {
+    const tape = $('tape');
+    for (const tr of trades.slice(-25)) {
+      const li = document.createElement('li'); li.className = 'new' + (tr.ours ? ' ours' : '');
+      const informed = ['informed', 'sniper'].includes(tr.taker);
+      const cells = [tr.t.toFixed(1) + 's', tr.side === 'buy' ? '▲' : '▼', fmt(tr.price), tr.qty, (tr.ours ? 'ours · ' : '') + tr.taker + ' → ' + tr.maker];
+      cells.forEach((v, i) => { const s = document.createElement('span'); s.textContent = v;
+        if (i === 1) s.style.color = tr.side === 'buy' ? 'var(--bid)' : 'var(--ask)';
+        if (i === 4) s.className = 'tag' + (informed ? ' inf' : ''); li.appendChild(s); });
+      tape.prepend(li);
     }
-    for (const key of Object.keys(s.pnl)) {
-      const row = table.insertRow();
-      for (const v of [LABELS[key] || key, fmt(s.pnl[key], 1), fmt(s.max_drawdown[key], 1), fmt(s.peak_inventory[key]),
-                       fmt(s.lots_filled[key]), fmt(s.informed_share[key] * 100, 1) + '%']) {
-        row.insertCell().textContent = v;
+    while (tape.children.length > 40) tape.lastChild.remove();
+  }
+
+  function addEvents(t, events) {
+    const ul = $('events');
+    for (const e of events) {
+      const li = document.createElement('li'); const tm = document.createElement('time'); tm.textContent = t.toFixed(1) + ' s';
+      li.append(tm, document.createTextNode(e)); ul.prepend(li);
+    }
+  }
+
+  function onFrame(f) {
+    live.last = f;
+    live.t.push(f.t); live.value.push(f.value); live.bid.push(f.our_bid); live.ask.push(f.our_ask);
+    live.pos.push(f.position); live.alpha.push(f.alpha); live.pnl.push(f.pnl);
+    for (const tr of f.trades) if (tr.ours) live.fills.push({ t: tr.t, price: tr.price, informed: ['informed', 'sniper'].includes(tr.taker) });
+    addTrades(f.trades); addEvents(f.t, f.events);
+    if (!live.pending) { live.pending = true; requestAnimationFrame(() => {
+      live.pending = false; const g = live.last; renderLadder(g); draw();
+      $('live-clock').textContent = `${g.t.toFixed(1)} / ${g.duration} s`;
+      $('live-progress').style.width = (g.t / g.duration * 100) + '%';
+      const pnl = $('k-pnl'); pnl.textContent = fmt(g.pnl, 1); pnl.className = 'v ' + (g.pnl > 0 ? 'up' : g.pnl < 0 ? 'down' : '');
+      $('k-pos').textContent = fmt(g.position); $('k-cap').textContent = `cap ±${g.q_max}`;
+      $('k-alpha').textContent = g.alpha === null ? '–' : fmt(g.alpha, 2);
+      const both = g.our_bid !== null && g.our_ask !== null;
+      $('k-spread').textContent = both ? g.our_ask - g.our_bid : '–';
+      $('k-quotes').textContent = both ? `${fmt(g.our_bid)} / ${fmt(g.our_ask)}` : (g.our_bid ?? g.our_ask) !== null ? 'one side only' : 'quotes pulled';
+    }); }
+  }
+
+  function summary(s) {
+    const box = $('live-summary'); box.replaceChildren(); box.hidden = false;
+    const h = document.createElement('h2'); h.textContent = 'Final result (PnL marked to the true value)';
+    const t = document.createElement('table'); t.className = 'summary';
+    const head = t.insertRow();
+    ['Strategy', 'PnL (ticks)', 'Max drawdown', 'Peak inventory', 'Lots filled'].forEach(x => { const th = document.createElement('th'); th.textContent = x; head.appendChild(th); });
+    for (const k of Object.keys(s.pnl)) {
+      const r = t.insertRow();
+      [LABELS[k] || k, fmt(s.pnl[k], 1), fmt(s.max_drawdown[k], 1), fmt(s.peak_inventory[k]), fmt(s.lots_filled[k])].forEach(v => { r.insertCell().textContent = v; });
+    }
+    const m = document.createElement('p'); m.className = 'muted'; m.textContent = 'fill-log hash ' + s.fill_log_hash + ' — the same as a batch run of this configuration unless you injected a crash.';
+    box.append(h, t, m);
+  }
+
+  function setRunning(on) {
+    $('live-start').textContent = on ? 'Restart' : 'Start';
+    $('live-pause').disabled = !on; $('live-crash').disabled = !on;
+    $('live-pause').textContent = 'Pause';
+  }
+
+  const control = (action, value) => live.id && fetch('/api/live/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: live.id, action, value }) });
+
+  $('live-form').addEventListener('submit', ev => {
+    ev.preventDefault();
+    if (live.es) live.es.close();
+    const f = ev.target, q = new URLSearchParams();
+    for (const name of ['preset', 'seed', 'duration_s', 'strategy']) q.set(name, f[name].value);
+    if (f.informed.value !== '') q.set('informed', f.informed.value);
+    if (f.rivals.checked) q.set('rivals', '1');
+    q.set('speed', $('live-speed').value);
+    reset(Number(f.duration_s.value));
+    resizeCanvases();
+    $('live-msg').textContent = 'Connecting…';
+    const es = new EventSource('/api/live?' + q.toString());
+    live.es = es;
+    es.addEventListener('hello', e => { const h = JSON.parse(e.data); live.id = h.id; setRunning(true); $('live-msg').textContent = 'Streaming. Try “Flash crash now”.'; });
+    es.addEventListener('frame', e => onFrame(JSON.parse(e.data)));
+    es.addEventListener('done', e => { summary(JSON.parse(e.data)); es.close(); live.id = null; setRunning(false); $('live-msg').textContent = 'Finished.'; });
+    es.onerror = async () => {
+      if (es.readyState === EventSource.CLOSED || !live.id) {
+        es.close();
+        if (!live.id) {
+          const r = await fetch('/api/live?' + q.toString()).catch(() => null);
+          const body = r && !r.ok ? await r.json().catch(() => ({})) : {};
+          $('live-msg').textContent = body.error ? 'Could not start: ' + body.error : 'Connection lost.';
+        }
+        setRunning(false);
       }
-    }
-    const meta = document.createElement('p'); meta.className = 'meta';
-    meta.textContent = `Regime drawn for this seed: volatility ${s.regime.sigma} ticks/√s, jumps ${s.regime.jump_rate}/s, drift ${s.regime.drift} ticks/s · fill-log hash ${s.fill_log_hash}`;
-    card.append(table, meta);
-  }
+    };
+  });
+  $('live-pause').addEventListener('click', () => {
+    live.paused = !live.paused; control(live.paused ? 'pause' : 'resume');
+    $('live-pause').textContent = live.paused ? 'Resume' : 'Pause';
+    $('live-msg').textContent = live.paused ? 'Paused.' : 'Streaming.';
+  });
+  $('live-speed').addEventListener('change', e => control('speed', Number(e.target.value)));
+  $('live-crash').addEventListener('click', () => { control('crash', 40); $('live-msg').textContent = 'Flash crash injected: watch the agent pull its quotes.'; });
 
-  $('form').addEventListener('submit', async ev => {
+  // ---------------- playground ----------------
+  for (const kind of OPT.kinds) {
+    const label = document.createElement('label'); label.textContent = KIND_LABELS[kind] || kind;
+    const input = document.createElement('input');
+    Object.assign(input, { type: 'number', min: 0, max: 20, step: 1, placeholder: 'default' }); input.dataset.kind = kind;
+    label.appendChild(input); $('play-counts').appendChild(label);
+  }
+  $('play-form').addEventListener('submit', async ev => {
     ev.preventDefault();
     const f = ev.target;
-    const body = {
-      preset: f.preset.value, strategy: f.strategy.value, rivals: f.rivals.checked,
-      seed: Number(f.seed.value), duration_s: Number(f.duration_s.value), latency_ms: Number(f.latency_ms.value),
-      counts: {},
-    };
-    for (const input of $('counts').querySelectorAll('input')) {
-      if (input.value !== '') body.counts[input.dataset.kind] = Number(input.value);
-    }
-    const status = $('status');
-    status.className = ''; status.textContent = 'Running the simulation…';
-    $('run').disabled = true;
+    const body = { preset: f.preset.value, strategy: f.strategy.value, rivals: f.rivals.checked,
+      seed: Number(f.seed.value), duration_s: Number(f.duration_s.value), latency_ms: Number(f.latency_ms.value), counts: {} };
+    for (const input of $('play-counts').querySelectorAll('input')) if (input.value !== '') body.counts[input.dataset.kind] = Number(input.value);
+    const status = $('play-status'); status.textContent = 'Running…'; $('play-run').disabled = true;
     const started = performance.now();
     try {
       const res = await fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const out = await res.json();
       if (!res.ok) throw new Error(out.error || res.statusText);
-      showSummary(out.summary);
-      const frame = $('replay');
-      frame.hidden = false;
-      frame.srcdoc = out.html;
-      status.textContent = `Done in ${((performance.now() - started) / 1000).toFixed(1)} s. Press Play in the replay below.`;
-    } catch (err) {
-      status.className = 'error';
-      status.textContent = 'Could not run: ' + err.message;
-    } finally {
-      $('run').disabled = false;
-    }
+      const s = out.summary, box = $('play-results'); box.replaceChildren();
+      const t = document.createElement('table'); t.className = 'summary'; const head = t.insertRow();
+      ['Strategy', 'PnL (ticks)', 'Max drawdown', 'Peak inventory', 'Lots filled', 'Fills vs informed'].forEach(x => { const th = document.createElement('th'); th.textContent = x; head.appendChild(th); });
+      for (const k of Object.keys(s.pnl)) { const r = t.insertRow();
+        [LABELS[k] || k, fmt(s.pnl[k], 1), fmt(s.max_drawdown[k], 1), fmt(s.peak_inventory[k]), fmt(s.lots_filled[k]), fmt(s.informed_share[k] * 100, 1) + '%'].forEach(v => { r.insertCell().textContent = v; }); }
+      const m = document.createElement('p'); m.className = 'muted';
+      m.textContent = `Regime for this seed: volatility ${s.regime.sigma} ticks/√s, jumps ${s.regime.jump_rate}/s, drift ${s.regime.drift} ticks/s · fill-log hash ${s.fill_log_hash}`;
+      box.append(t, m);
+      const frame = $('play-replay'); frame.hidden = false; frame.srcdoc = out.html;
+      status.textContent = `Done in ${((performance.now() - started) / 1000).toFixed(1)} s. Press Play in the replay.`;
+    } catch (err) { status.textContent = 'Could not run: ' + err.message; }
+    finally { $('play-run').disabled = false; }
   });
+
+  // ---------------- results ----------------
+  const RESULT_NAMES = { 'report.html': 'Benchmark report', 'replay.html': 'Replay', 'stress.html': 'Stress map' };
+  async function loadResults() {
+    const nav = $('results-nav'); nav.replaceChildren();
+    const have = await fetch('/api/results').then(r => r.json()).catch(() => ({}));
+    const available = Object.keys(RESULT_NAMES).filter(n => have[n]);
+    $('results-note').textContent = available.length
+      ? 'Pages written by mm all / mm stress into the out folder.'
+      : 'Nothing generated yet. Run "mm all" (report and replay) or "mm stress" (stress map), then come back.';
+    available.forEach((name, i) => {
+      const b = document.createElement('button'); b.className = 'ghost'; b.type = 'button'; b.textContent = RESULT_NAMES[name];
+      b.addEventListener('click', () => { const fr = $('results-frame'); fr.hidden = false; fr.src = '/out/' + name; });
+      nav.appendChild(b); if (i === 0) b.click();
+    });
+  }
+
+  resizeCanvases();
 })();
 </script>
 </body>
