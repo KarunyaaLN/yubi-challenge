@@ -74,6 +74,87 @@ def test_speed_is_bounded():
     assert s.speed == 0.25
 
 
+# -- streaming endpoint --------------------------------------------------------------
+import http.client  # noqa: E402
+import json  # noqa: E402
+import threading  # noqa: E402
+
+import pytest  # noqa: E402
+
+from mm.playground import make_server  # noqa: E402
+
+
+@pytest.fixture()
+def server():
+    srv = make_server(port=0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv.server_address[1]
+    srv.shutdown()
+    srv.server_close()
+
+
+def read_events(port, query, on_hello=None, limit=1000):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    conn.request("GET", "/api/live?" + query)
+    resp = conn.getresponse()
+    assert resp.status == 200 and resp.getheader("Content-Type").startswith("text/event-stream")
+    events, name = [], None
+    while len(events) < limit:
+        line = resp.readline().decode()
+        if not line:
+            break
+        line = line.rstrip("\n")
+        if line.startswith("event: "):
+            name = line[7:]
+        elif line.startswith("data: "):
+            payload = json.loads(line[6:])
+            events.append((name, payload))
+            if name == "hello" and on_hello:
+                on_hello(payload)
+            if name == "done":
+                break
+    conn.close()
+    return events
+
+
+def control(port, body):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.request("POST", "/api/live/control", json.dumps(body), {"Content-Type": "application/json"})
+    resp = conn.getresponse()
+    return resp.status, json.loads(resp.read() or b"{}")
+
+
+def test_stream_sends_hello_frames_and_done(server):
+    events = read_events(server, "preset=calm&duration_s=5&speed=50")
+    names = [n for n, _ in events]
+    assert names[0] == "hello" and names[-1] == "done" and names.count("frame") == 50
+    assert events[-1][1]["pnl"]["glft_tox"] is not None
+
+
+def test_stream_rejects_bad_parameters(server):
+    conn = http.client.HTTPConnection("127.0.0.1", server, timeout=10)
+    conn.request("GET", "/api/live?preset=moon")
+    resp = conn.getresponse()
+    assert resp.status == 400 and "preset" in json.loads(resp.read())["error"]
+
+
+def test_controls_reach_a_running_session(server):
+    statuses = []
+
+    def on_hello(hello):
+        sid = hello["id"]
+        statuses.append(control(server, {"id": sid, "action": "speed", "value": 50})[0])
+        statuses.append(control(server, {"id": sid, "action": "crash", "value": 30})[0])
+
+    events = read_events(server, "preset=calm&duration_s=5&speed=10", on_hello=on_hello)
+    assert statuses == [200, 200]
+    assert any("crash" in e.lower() for n, p in events if n == "frame" for e in p["events"])
+
+
+def test_control_errors(server):
+    assert control(server, {"id": "nope", "action": "pause"})[0] == 404
+    assert control(server, {"action": "pause"})[0] == 400
+
 
 def test_tape_names_each_market_maker_by_strategy():
     s = session(preset="volatile", rivals=True)
