@@ -101,8 +101,51 @@ class RunResult:
     fill_log_hash: str = ""
 
 
-def run_scenario(cfg: ScenarioConfig, strategies: dict[str, Callable]) -> RunResult:
-    """Run one scenario. `strategies` maps participant id -> factory for the agents under test."""
+@dataclass
+class Simulation:
+    """A built scenario that can be advanced step by step (live views) or run to the end."""
+
+    cfg: ScenarioConfig
+    clock: Clock
+    exchange: Exchange
+    result: RunResult
+    participants: list
+    adapters: list
+    duration_ns: int
+
+    @property
+    def now_ns(self) -> int:
+        return self.clock.now_ns
+
+    @property
+    def done(self) -> bool:
+        return self.clock.now_ns >= self.duration_ns
+
+    def run_until(self, t_ns: int) -> None:
+        self.clock.run_until(min(t_ns, self.duration_ns))
+
+    def finish(self) -> RunResult:
+        """Collect per-agent statistics and the fill-log hash. Call once, at the end."""
+        result = self.result
+        for adapter in self.adapters:
+            result.quotes[adapter.pid] = adapter.quotes
+            result.gate_stats[adapter.pid] = adapter.gate.rejections
+            result.killed[adapter.pid] = adapter.gate.killed
+            result.killed_ns[adapter.pid] = adapter.gate.killed_ns
+            result.decision_ns[adapter.pid] = adapter.decision_ns
+            result.submitted[adapter.pid] = adapter.submitted_qty
+            result.alpha[adapter.pid] = adapter.alpha_samples
+            result.journal[adapter.pid] = list(getattr(adapter.strategy, "journal", []))
+        result.events = self.clock.events_processed
+        digest = hashlib.sha256()
+        for fill in result.fills:
+            digest.update(repr(astuple(fill)).encode())
+        result.fill_log_hash = digest.hexdigest()
+        return result
+
+
+def build_scenario(cfg: ScenarioConfig, strategies: dict[str, Callable]) -> Simulation:
+    """Assemble one scenario without running it. `strategies` maps participant id -> factory."""
     duration_ns = int(cfg.duration_s * 1e9)
     # Independent child streams in a fixed order: same seed => identical run.
     regime_ss, path_ss, flow_ss = np.random.SeedSequence(cfg.seed).spawn(3)
@@ -129,11 +172,14 @@ def run_scenario(cfg: ScenarioConfig, strategies: dict[str, Callable]) -> RunRes
     ctx = SimContext(clock, exchange, fundamental, duration_ns)
     total = sum(cfg.counts.values())
     streams = iter(flow_ss.spawn(total))
+    participants = []
     for kind, (cls, latency_ns) in KINDS.items():
         for i in range(cfg.counts.get(kind, 0)):
             pid = f"{kind}{i}"
             extra = {"levels": cfg.lp_levels, "size": cfg.lp_size} if kind == "lp" else {}
-            cls(pid, latency_ns, np.random.default_rng(next(streams)), **extra).start(ctx)
+            participant = cls(pid, latency_ns, np.random.default_rng(next(streams)), **extra)
+            participant.start(ctx)
+            participants.append(participant)
             result.kinds[pid] = kind
 
     adapters = []
@@ -143,22 +189,11 @@ def run_scenario(cfg: ScenarioConfig, strategies: dict[str, Callable]) -> RunRes
             latency_ns=cfg.mm_latency_ns, end_ns=duration_ns,
         ))
         result.kinds[pid] = "mm"
+    return Simulation(cfg, clock, exchange, result, participants, adapters, duration_ns)
 
-    clock.run_until(duration_ns)
 
-    for adapter in adapters:
-        result.quotes[adapter.pid] = adapter.quotes
-        result.gate_stats[adapter.pid] = adapter.gate.rejections
-        result.killed[adapter.pid] = adapter.gate.killed
-        result.killed_ns[adapter.pid] = adapter.gate.killed_ns
-        result.decision_ns[adapter.pid] = adapter.decision_ns
-        result.submitted[adapter.pid] = adapter.submitted_qty
-        result.alpha[adapter.pid] = adapter.alpha_samples
-        result.journal[adapter.pid] = list(getattr(adapter.strategy, "journal", []))
-
-    result.events = clock.events_processed
-    digest = hashlib.sha256()
-    for fill in result.fills:
-        digest.update(repr(astuple(fill)).encode())
-    result.fill_log_hash = digest.hexdigest()
-    return result
+def run_scenario(cfg: ScenarioConfig, strategies: dict[str, Callable]) -> RunResult:
+    """Run one scenario to the end. `strategies` maps participant id -> factory."""
+    sim = build_scenario(cfg, strategies)
+    sim.run_until(sim.duration_ns)
+    return sim.finish()

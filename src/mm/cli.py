@@ -109,6 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     stress.add_argument("--out", type=Path, default=Path("out"))
     serve = sub.add_parser("serve", help="local playground web app (http://127.0.0.1:8000)")
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--out", type=Path, default=Path("out"), help="where mm all / mm stress wrote their pages")
     for p in (bench, everything):
         p.add_argument("--out", type=Path, default=Path("out"))
     for p in (one, tour):
@@ -148,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "serve":
         from mm.playground import make_server
 
-        server = make_server(port=args.port)
+        server = make_server(port=args.port, out_dir=args.out)
         print(f"playground: http://127.0.0.1:{server.server_address[1]}  (Ctrl+C to stop)")
         try:
             server.serve_forever()

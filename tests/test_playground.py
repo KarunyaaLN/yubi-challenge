@@ -86,3 +86,21 @@ def test_server_rejects_bad_input_and_unknown_paths(server):
     with pytest.raises(urllib.error.HTTPError) as missing:
         urllib.request.urlopen(server + "/nope", timeout=10)
     assert missing.value.code == 404
+
+
+def test_results_files_are_served_only_from_the_whitelist(tmp_path):
+    (tmp_path / "report.html").write_text("<html>report</html>", encoding="utf-8")
+    srv = make_server(port=0, out_dir=tmp_path)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        assert urllib.request.urlopen(base + "/out/report.html", timeout=10).read() == b"<html>report</html>"
+        for path in ("/out/stress.html", "/out/../pyproject.toml", "/out/metrics.json"):
+            with pytest.raises(urllib.error.HTTPError) as err:
+                urllib.request.urlopen(base + path, timeout=10)
+            assert err.value.code == 404
+        status = json.loads(urllib.request.urlopen(base + "/api/results", timeout=10).read())
+        assert status == {"report.html": True, "replay.html": False, "stress.html": False}
+    finally:
+        srv.shutdown()
+        srv.server_close()

@@ -25,7 +25,7 @@ are in `README.md`; the write-up is `SUBMISSION.md`.
 
 ## Interactive tools
 
-`mm serve` (local playground at http://127.0.0.1:8000) and `mm stress` (PnL heatmaps over
+`mm serve` (local dashboard at http://127.0.0.1:8000: live market stream, playground, results) and `mm stress` (PnL heatmaps over
 informed traders × latency, written to `out/stress.html`).
 
 ## Testing against your own bot

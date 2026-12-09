@@ -6,9 +6,12 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from dataclasses import dataclass, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from mm.agent.baselines import STRATEGIES
 from mm.analytics.metrics import compute_metrics
@@ -104,32 +107,162 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(payload).encode(), "application/json")
 
     def do_GET(self):  # noqa: N802 (http.server naming)
-        if self.path in ("/", "/index.html"):
+        url = urlsplit(self.path)
+        if url.path in ("/", "/index.html"):
             page = PAGE.read_text(encoding="utf-8").replace(
                 "__OPTIONS__", json.dumps({"presets": list(PRESETS), "strategies": list(BUILT_IN),
                                            "kinds": list(KINDS)}))
             self._send(200, page.encode(), "text/html; charset=utf-8")
+        elif url.path == "/api/live":
+            self._stream(parse_qs(url.query))
+        elif url.path == "/api/results":
+            out_dir = self.server.out_dir
+            self._json(200, {name: (out_dir / name).is_file() for name in RESULT_FILES})
+        elif url.path.startswith("/out/") and url.path[5:] in RESULT_FILES:
+            path = self.server.out_dir / url.path[5:]
+            if path.is_file():
+                self._send(200, path.read_bytes(), "text/html; charset=utf-8")
+            else:
+                self._json(404, {"error": f"{path.name} not generated yet"})
         else:
             self._json(404, {"error": "not found"})
 
-    def do_POST(self):  # noqa: N802
-        if self.path != "/api/run":
-            self._json(404, {"error": "not found"})
-            return
+    def _read_json(self):
         length = int(self.headers.get("Content-Length") or 0)
         if length > MAX_BODY:
             self._json(413, {"error": "request too large"})
-            return
+            return None
         try:
-            req = parse_request(json.loads(self.rfile.read(length) or b"{}"))
+            return json.loads(self.rfile.read(length) or b"{}")
         except json.JSONDecodeError:
             self._json(400, {"error": "body is not valid JSON"})
+            return None
+
+    def do_POST(self):  # noqa: N802
+        if self.path not in ("/api/run", "/api/live/control"):
+            self._json(404, {"error": "not found"})
             return
+        body = self._read_json()
+        if body is None:
+            return
+        if self.path == "/api/live/control":
+            self._control(body)
+            return
+        try:
+            req = parse_request(body)
         except ValueError as exc:
             self._json(400, {"error": str(exc)})
             return
         self._json(200, run_request(req))
 
+    # -- live sessions -------------------------------------------------------------------
+    def _stream(self, query: dict) -> None:
+        from mm.live import STEP_NS, LiveSession
 
-def make_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), _Handler)
+        body = query_to_body(query)
+        try:
+            speed = _number(body, "speed", 1.0, 0.25, 50)
+            session = LiveSession(parse_request(body))
+        except ValueError as exc:
+            self._json(400, {"error": str(exc)})
+            return
+        session.set_speed(speed)
+        with SESSIONS_LOCK:
+            SESSIONS[session.id] = session
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        step_s = STEP_NS / 1e9
+        started = time.monotonic()
+        try:
+            self._event("hello", {"id": session.id, "duration": session.req.cfg.duration_s,
+                                  "strategy": session.pid, "keys": session.keys})
+            while not session.done and time.monotonic() - started < MAX_SESSION_S:
+                tick = time.monotonic()
+                frame = session.step()
+                if frame is None:  # paused
+                    time.sleep(0.05)
+                    continue
+                self._event("frame", frame)
+                time.sleep(max(0.0, step_s / session.speed - (time.monotonic() - tick)))
+            if session.done:
+                self._event("done", session.summary())
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass  # the browser went away
+        finally:
+            with SESSIONS_LOCK:
+                SESSIONS.pop(session.id, None)
+
+    def _event(self, name: str, payload: dict) -> None:
+        message = f"event: {name}\ndata: {json.dumps(payload)}\n\n"
+        self.wfile.write(message.encode())
+        self.wfile.flush()
+
+    def _control(self, body: dict) -> None:
+        if not isinstance(body, dict) or "id" not in body or "action" not in body:
+            self._json(400, {"error": "control needs id and action"})
+            return
+        with SESSIONS_LOCK:
+            session = SESSIONS.get(body["id"])
+        if session is None:
+            self._json(404, {"error": "no such live session"})
+            return
+        action = body["action"]
+        try:
+            if action == "pause":
+                session.pause()
+            elif action == "resume":
+                session.resume()
+            elif action == "speed":
+                session.set_speed(_number(body, "value", 1.0, 0.25, 50))
+            elif action == "crash":
+                session.inject_crash(_number(body, "value", 40.0, 5, 200))
+            else:
+                raise ValueError("action must be pause, resume, speed or crash")
+        except ValueError as exc:
+            self._json(400, {"error": str(exc)})
+            return
+        self._json(200, {"ok": True, "paused": session.paused, "speed": session.speed})
+
+
+SESSIONS: dict = {}
+SESSIONS_LOCK = threading.Lock()
+MAX_SESSION_S = 15 * 60
+
+
+def query_to_body(query: dict) -> dict:
+    """Turn ?preset=calm&informed=8&rivals=1 into a parse_request body (numbers parsed)."""
+    def value(text: str):
+        try:
+            return int(text)
+        except ValueError:
+            try:
+                return float(text)
+            except ValueError:
+                return text
+
+    body: dict = {}
+    counts: dict = {}
+    for key, values in query.items():
+        raw = values[-1]
+        if key in KINDS:
+            counts[key] = value(raw)
+        elif key == "rivals":
+            body[key] = raw.lower() in ("1", "true", "yes", "on")
+        else:
+            body[key] = value(raw)
+    if counts:
+        body["counts"] = counts
+    return body
+
+
+RESULT_FILES = ("report.html", "replay.html", "stress.html")  # the only files served from out/
+
+
+def make_server(host: str = "127.0.0.1", port: int = 8000, out_dir: Path = Path("out")) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer((host, port), _Handler)
+    server.daemon_threads = True
+    server.out_dir = Path(out_dir)
+    return server
