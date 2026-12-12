@@ -216,3 +216,17 @@ def test_requote_sends_all_cancels_before_any_new_order():
 def test_repricing_leaves_no_side_unquoted():
     r = run_scenario(preset_config("trending", seed=2, duration_s=60), {"mm": STRATEGIES["glft_tox"]})
     assert r.gate_stats["mm"].get(RejectReason.RISK_CROSS, 0) == 0
+
+
+def test_toxicity_counts_each_fill_by_its_quantity():
+    """A large fill followed by an adverse move must weigh more than a one-lot fill."""
+    from mm.core.types import Fill
+
+    def run(qty):
+        mm = MarketMaker(MMConfig(), LIMITS)
+        fill = Fill(1, S, 10_000, qty, "mm", "x", 1, 1, Side.SELL)
+        mm.on_event(Filled(S, fill, Side.BUY, 0), state(now=S))
+        mm.toxicity.on_mid(10 * S, 9_980.0, 1.0)
+        return mm.toxicity.alpha
+
+    assert run(8) > run(1) + 0.2
