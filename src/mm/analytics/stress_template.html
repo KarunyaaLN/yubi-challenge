@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stress map: informed traders x latency</title>
 <style>
-  :root { --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --ink-3: #8a8984; --grid: #e6e5e1; --axis: #c9c8c2; }
-  @media (prefers-color-scheme: dark) { :root { --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #8f8e88; --grid: #2c2c2a; --axis: #45443f; } }
+  :root { --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --ink-3: #8a8984; --grid: #e6e5e1; --axis: #c9c8c2; --mid: #f0efec; --pos: #2a78d6; --neg: #d03b3b; }
+  @media (prefers-color-scheme: dark) { :root { --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #8f8e88; --grid: #2c2c2a; --axis: #45443f; --mid: #383835; --pos: #3987e5; --neg: #e66767; } }
   body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 48px; }
   h1 { font-size: 20px; margin: 0 0 4px; }
@@ -48,13 +48,9 @@
   const S = JSON.parse(document.getElementById('stress-data').textContent);
   const NS = 'http://www.w3.org/2000/svg';
   const LABELS = { glft_tox: 'GLFT + toxicity (ours)', glft_plain: 'GLFT, no toxicity', fixed: 'Fixed spread', penny: 'Penny jumper' };
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-  // diverging: red (loss) <-> grey (0) <-> blue (gain)
-  const MID = dark ? [56, 56, 53] : [240, 239, 236], POS = dark ? [57, 135, 229] : [42, 120, 214], NEG = dark ? [230, 103, 103] : [208, 59, 59];
-  const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
-  const colour = (v, max) => { const t = Math.min(1, Math.abs(v) / (max || 1)); return mix(MID, v >= 0 ? POS : NEG, t); };
-  const rgb = c => `rgb(${c.join(',')})`;
-  const inkOn = c => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) > 150 ? '#0b0b0b' : '#ffffff';
+  // colours come from CSS variables (color-mix), so they follow the active theme, even live
+  const shade = (v, max) => { const t = Math.min(1, Math.abs(v) / (max || 1));
+    return { fill: `color-mix(in srgb, var(${v >= 0 ? '--pos' : '--neg'}) ${Math.round(t * 100)}%, var(--mid))`, ink: t > 0.55 ? '#ffffff' : 'var(--ink)' }; };
   const fmt = v => Number(v).toLocaleString('en', { maximumFractionDigits: 0 });
   const el = (tag, attrs, parent) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); parent && parent.appendChild(n); return n; };
   const tip = document.getElementById('tip');
@@ -79,9 +75,11 @@
     S.informed.forEach((n, i) => {
       el('text', { x: L - 8, y: T + i * ch + ch / 2 + 4, 'text-anchor': 'end', fill: 'var(--ink-3)' }, svg).textContent = n;
       S.latency_ms.forEach((lat, j) => {
-        const c = grid[i][j], col = colour(c.mean, max), x = L + j * cw, y = T + i * ch;
-        const r = el('rect', { x: x + 1, y: y + 1, width: cw - 2, height: ch - 2, rx: 3, fill: rgb(col) }, svg);
-        el('text', { x: x + cw / 2, y: y + ch / 2 + 4, 'text-anchor': 'middle', fill: inkOn(col), 'pointer-events': 'none' }, svg).textContent = fmt(c.mean);
+        const c = grid[i][j], col = shade(c.mean, max), x = L + j * cw, y = T + i * ch;
+        const r = el('rect', { x: x + 1, y: y + 1, width: cw - 2, height: ch - 2, rx: 3 }, svg);
+        r.style.fill = col.fill;
+        const label = el('text', { x: x + cw / 2, y: y + ch / 2 + 4, 'text-anchor': 'middle', 'pointer-events': 'none' }, svg);
+        label.style.fill = col.ink; label.textContent = fmt(c.mean);
         r.addEventListener('pointermove', ev => {
           tip.replaceChildren();
           const head = document.createElement('div'); head.className = 'q'; head.textContent = `${n} informed · ${lat} ms latency`;
@@ -111,7 +109,7 @@
     heatmap(`Difference: ${LABELS[A] || A} − ${LABELS[B] || B}`, 'Paired on identical seeds; blue = ours ahead (own colour scale)', S.edge, em);
   }
   const bar = document.getElementById('bar');
-  bar.style.background = `linear-gradient(90deg, ${rgb(NEG)}, ${rgb(MID)}, ${rgb(POS)})`;
+  bar.style.background = 'linear-gradient(90deg, var(--neg), var(--mid), var(--pos))';
   document.getElementById('lo').textContent = '−' + fmt(gridMax);
   document.getElementById('hi').textContent = '+' + fmt(gridMax);
 
