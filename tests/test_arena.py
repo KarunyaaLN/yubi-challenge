@@ -58,3 +58,15 @@ def test_arena_page_is_self_contained(tmp_path):
     data = json.loads(re.search(r'<script id="arena-data" type="application/json">(.*?)</script>', html, re.S).group(1))
     assert set(data["players"]) == {"glft_tox", "fixed"} and (tmp_path / "arena.json").exists()
 
+
+def test_cli_arena_with_an_outside_bot(tmp_path, capsys):
+    from mm.agent.baselines import STRATEGIES
+    from mm.cli import main
+
+    try:
+        assert main(["arena", "--seeds", "1", "--duration", "5", "--presets", "calm",
+                     "--add", f"{EXAMPLE}:ExampleBot", "--out", str(tmp_path)]) == 0
+        out = capsys.readouterr().out
+        assert "ExampleBot" in out and "arena.html" in out
+    finally:
+        STRATEGIES.pop("ExampleBot", None)

@@ -107,12 +107,17 @@ def main(argv: list[str] | None = None) -> int:
     stress.add_argument("--informed", default="0,1,2,4,8", help="comma-separated informed-trader counts")
     stress.add_argument("--latency-ms", default="0.1,0.5,1,2,5,10", help="comma-separated latencies (ms)")
     stress.add_argument("--out", type=Path, default=Path("out"))
+    arena = sub.add_parser("arena", help="round-robin head-to-head ratings of all strategies")
+    arena.add_argument("--seeds", type=int, default=3)
+    arena.add_argument("--duration", type=float, default=60.0)
+    arena.add_argument("--presets", default=",".join(PRESETS), help="comma-separated regimes")
+    arena.add_argument("--out", type=Path, default=Path("out"))
     serve = sub.add_parser("serve", help="local playground web app (http://127.0.0.1:8000)")
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument("--out", type=Path, default=Path("out"), help="where mm all / mm stress wrote their pages")
     for p in (bench, everything):
         p.add_argument("--out", type=Path, default=Path("out"))
-    for p in (one, tour):
+    for p in (one, tour, arena):
         p.add_argument("--add", action="append", default=[], metavar="FILE.py:CLASS",
                        help="load an outside strategy (repeatable); see examples/example_bot.py")
     args = parser.parse_args(argv)
@@ -146,6 +151,20 @@ def main(argv: list[str] | None = None) -> int:
         seeds = list(range(FIRST_SEED, FIRST_SEED + args.seeds))
         result = run_stress(args.preset, seeds, args.duration, ["glft_tox", "fixed"], informed, latency)
         print(f"stress map: {write_stress(result, args.out)}")
+    elif args.command == "arena":
+        from mm.runner.arena import run_arena, write_arena
+
+        presets = [p for p in args.presets.split(",") if p]
+        unknown = [p for p in presets if p not in PRESETS]
+        if unknown or not presets:
+            parser.error(f"--presets must be from {', '.join(PRESETS)}")
+        seeds = list(range(FIRST_SEED, FIRST_SEED + args.seeds))
+        result = run_arena(presets, seeds, args.duration, KEYS + added)
+        print(f"{'#':>2}  {'strategy':14}{'rating':>8}{'W-D-L':>12}")
+        for i, k in enumerate(result["leaderboard"], 1):
+            rec = result["record"][k]
+            print(f"{i:>2}  {k:14}{result['ratings'][k]:>8.0f}{rec['w']:>6}-{rec['d']}-{rec['l']}")
+        print(f"arena: {write_arena(result, args.out)}")
     elif args.command == "serve":
         from mm.playground import make_server
 
