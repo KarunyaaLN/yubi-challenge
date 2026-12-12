@@ -53,8 +53,10 @@ def compute_quotes(
 ) -> QuoteDecision:
     half = max(c1 + c2 / 2, delta_gm, min_half)
     reservation = fair - q_units * c2
-    bid = math.floor(reservation - half)
-    ask = math.ceil(reservation + half)
+    # The inventory skew may move a quote up to fair value, never through it: unwinding by
+    # paying more than an asset is worth only locks in a loss, worst when the mid has drifted.
+    bid = min(math.floor(reservation - half), math.floor(fair))
+    ask = max(math.ceil(reservation + half), math.ceil(fair))
     if bid >= ask:
         ask = bid + 1
 
