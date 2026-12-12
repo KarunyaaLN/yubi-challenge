@@ -93,6 +93,51 @@ def test_toxicity_stays_low_on_noise_fills():
     assert tox.alpha < 0.3
 
 
+def _mixed_alpha(informed_share, seed=7, n=2000):
+    """Mean alpha over a stream where a share of fills is followed by a 6-tick move against us
+    and the rest by pure noise of one sigma per sqrt(horizon)."""
+    rng = np.random.default_rng(seed)
+    tox = ToxicityPosterior()
+    sd = math.sqrt(tox.horizon_ns / S)
+    samples = []
+    t = 0
+    for i in range(n):
+        tox.on_fill(t, Side.BUY, 100, 100.0)
+        t += S
+        informed = rng.random() < informed_share
+        tox.on_mid(t, 100.0 - (6.0 if informed else 0.0) + sd * rng.standard_normal(), 1.0)
+        if i >= n // 5:  # steady state, averaged rather than one noisy reading
+            samples.append(tox.alpha)
+    return float(np.mean(samples))
+
+
+def test_toxicity_is_near_zero_when_no_fill_is_informed():
+    """A one-sigma threshold alone is crossed by ~16% of pure-noise fills; the estimate must
+    net out that noise floor instead of reporting it as informed flow."""
+    assert _mixed_alpha(0.0) < 0.05
+
+
+def test_toxicity_tracks_the_informed_share():
+    low, mid, high = (_mixed_alpha(p) for p in (0.0, 0.15, 0.3))
+    assert low < mid < high
+    assert 0.07 < mid < 0.25 and 0.15 < high < 0.45
+
+
+def test_toxicity_weights_fills_by_quantity():
+    """Informed traders trade larger: the same adverse moves count more on bigger fills."""
+    rng = np.random.default_rng(3)
+    moves = [-6.0 if i % 5 == 0 else rng.standard_normal() for i in range(300)]
+    flat, sized = ToxicityPosterior(horizon_ns=S), ToxicityPosterior(horizon_ns=S)
+    t = 0
+    for i, move in enumerate(moves):
+        flat.on_fill(t, Side.BUY, 100, 100.0, qty=1)
+        sized.on_fill(t, Side.BUY, 100, 100.0, qty=5 if i % 5 == 0 else 1)
+        t += S
+        flat.on_mid(t, 100.0 + move, 1.0)
+        sized.on_mid(t, 100.0 + move, 1.0)
+    assert sized.alpha > flat.alpha + 0.1
+
+
 def test_jump_detector_flags_large_move_only():
     det = JumpDetector(j=4.0)
     assert not det.update(0, 100.0, 1.0)

@@ -40,7 +40,7 @@ docker build -t yubi-mm . && docker run --rm -v "${PWD}/out:/app/out" yubi-mm
 What it does, in order, inside a `python:3.12.8-slim` container:
 
 1. Installs the hash-locked dependencies (`requirements.lock`, `pip --require-hashes`).
-2. Runs the full test suite (`pytest -q`, 124 tests). If any test fails, it stops with a non-zero exit code.
+2. Runs the full test suite (`pytest -q`). If any test fails, it stops with a non-zero exit code.
 3. Runs a benchmark sized to the time left in a 150 s budget (the budget is measured from container
    start, so a slower machine runs fewer seeds instead of overrunning).
 4. Writes `out/report.html`, `out/replay.html` and `out/metrics.json` to the host's `out/` folder.
@@ -83,7 +83,7 @@ sets its path.
 
 ## Expected output
 
-`pytest -q` ends with `124 passed`. `mm all` prints the tournament leaderboard, the ablation and
+`pytest -q` ends with `N passed` and no failures. `mm all` prints the tournament leaderboard, the ablation and
 performance figures, then the output paths, e.g.:
 
 ```text
@@ -117,7 +117,8 @@ Exact numbers depend on how many seeds fit the budget; with a fixed seed count
 | `mm bench [--seeds 20] [--duration 120] [--out out]` | Same, fixed size (fully reproducible). |
 | `mm tournament [--seeds 10] [--duration 60] [--add FILE.py:CLASS]` | All strategies in one order book, across the six regimes; prints the leaderboard. |
 | `mm run --scenario configs/toxic.toml [--strategy glft_tox] [--seed N] [--duration S] [--add FILE.py:CLASS]` | One scenario, one strategy; prints every metric and the fill-log hash. |
-| `mm serve [--port 8000] [--out out]` | Local dashboard at http://127.0.0.1:8000: **Live** (stream a market: order book, trade tape, live charts, pause, speed, inject a flash crash), **Playground** (run and replay) and **Results** (the generated pages). |
+| `mm serve [--port 8000] [--host 127.0.0.1] [--out out]` | Local dashboard at http://127.0.0.1:8000: **Live** (stream a market: order book, trade tape, live charts, pause, speed, inject a flash crash), **Playground** (run and replay) and **Results** (the generated pages). |
+| `mm arena [--seeds 3] [--duration 60] [--presets ...] [--add FILE.py:CLASS]` | Round robin: every pair of strategies trades head to head in every regime and seed; Bradley–Terry ratings, W-D-L record and a head-to-head matrix (`out/arena.html`). |
 | `mm stress [--preset toxic] [--seeds 5] [--informed 0,1,2,4,8] [--latency-ms 0.1,0.5,1,2,5,10]` | Stress map: PnL heatmaps over informed traders × our latency, ours vs the fixed-spread bot (`out/stress.html`). |
 
 Strategies: `glft_tox` (ours), `glft_plain` (ours without the toxicity layer, for ablation),
@@ -140,6 +141,18 @@ at 1000; development only used seeds below 1000. `python -m mm <command>` is equ
   `mm all` or `mm stress` has written them.
 
 Every input is bounded, so nothing you type can tie the machine up for long.
+
+To run the dashboard from the Docker image, publish the port and listen on all interfaces inside
+the container (it prints a warning, because the dashboard has no login):
+
+```bash
+docker run --rm -p 8000:8000 yubi-mm python -m mm serve --host 0.0.0.0
+```
+
+`mm arena` is the tournament view: each pair of strategies (plus any `--add` bots) trades together
+in one order book in every regime and seed, the higher final PnL wins the match, and the results are
+fitted with a Bradley–Terry model, which, unlike sequential Elo updates, does not depend on match
+order. 1500 is the average strategy and +400 means 10:1 odds.
 
 `mm stress` answers "how much do informed traders and slow reactions cost?". Each cell of the
 grid runs the same seeds with a different number of informed traders and a different order
@@ -210,7 +223,7 @@ so runs are deterministic: the same seed gives a byte-identical fill log.
 | `src/mm/cli.py` | Command line |
 | `configs/` | Six regimes: calm, volatile, toxic, trending, flash_crash, thin |
 | `examples/` | Template for an outside bot |
-| `tests/` | 124 tests (unit, property-based with Hypothesis, scenario, determinism) |
+| `tests/` | Unit, property-based (Hypothesis), scenario, determinism, server and page tests |
 | `docs/` | Design spec, implementation plan, AI audit log |
 
 ### Strategy in brief
@@ -287,7 +300,7 @@ already spent from its budget), `HYPOTHESIS_PROFILE` (`ci` default, or `dev`).
 | Contributor | GitHub | Contribution |
 |---|---|---|
 | Karunyaa LN | [@KarunyaaLN](https://github.com/KarunyaaLN) | Project owner; Yubi Engineering Campus Challenge submission (Problem 3) |
-| Kishaunjith S | [@kishaunjith-S](https://github.com/kishaunjith-S) | Contributor: contributing and architecture guides, live dashboard and playground (`mm serve`), stress map (`mm stress`) |
+| Kishaunjith S | [@kishaunjith-S](https://github.com/kishaunjith-S) | Contributor: contributing and architecture guides, live dashboard and playground (`mm serve`), stress map (`mm stress`), arena (`mm arena`), pull-request CI |
 
 Built with [Claude Code](https://claude.com/claude-code) as an AI pair programmer; every flaw it
 introduced that we caught is recorded in [`docs/ai-audit-log.md`](docs/ai-audit-log.md).

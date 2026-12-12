@@ -100,7 +100,15 @@ def test_results_files_are_served_only_from_the_whitelist(tmp_path):
                 urllib.request.urlopen(base + path, timeout=10)
             assert err.value.code == 404
         status = json.loads(urllib.request.urlopen(base + "/api/results", timeout=10).read())
-        assert status == {"report.html": True, "replay.html": False, "stress.html": False}
+        assert status == {"report.html": True, "replay.html": False, "stress.html": False, "arena.html": False}
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_bind_message_warns_when_not_local():
+    from mm.playground import bind_message
+
+    assert bind_message("127.0.0.1", 8000) == "dashboard: http://127.0.0.1:8000  (Ctrl+C to stop)"
+    msg = bind_message("0.0.0.0", 8000)
+    assert "http://127.0.0.1:8000" in msg and "warning" in msg.lower()

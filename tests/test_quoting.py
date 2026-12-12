@@ -59,3 +59,21 @@ def test_quotes_finite_on_cold_start():
     c1, c2 = glft_coefficients(sigma=1e-6, A=0.01, kappa=5.0, gamma=0.07)
     d = quotes(c1=c1, c2=c2)
     assert 1 <= d.bid_px < d.ask_px < 200
+
+
+def test_never_pays_through_fair_value_to_unwind():
+    """Regression: short near the cap, the skew lifted our bid above fair value. With no
+    liquidity provider the mid had drifted 150 ticks above value, and after the kill switch
+    we bought back above even that mid, losing ~180 ticks a lot."""
+    short = quotes(fair=100.0, q=-9.0, c1=1.0, c2=3.0)
+    assert short.bid_px is not None and short.bid_px <= 100
+    long = quotes(fair=100.0, q=9.0, c1=1.0, c2=3.0)
+    assert long.ask_px is not None and long.ask_px >= 100
+
+
+@given(st.floats(10, 1e5), st.floats(-10, 10), st.floats(0.01, 20), st.floats(0.01, 20),
+       st.floats(0, 20))
+def test_quotes_never_cross_fair_value(fair, q, c1, c2, gm):
+    d = quotes(fair=fair, q=q, c1=c1, c2=c2, gm=gm)
+    assert d.bid_px is None or d.bid_px <= fair
+    assert d.ask_px is None or d.ask_px >= fair

@@ -170,15 +170,20 @@ def microprice(bid: int, ask: int, bid_size: int, ask_size: int) -> float:
 
 
 class ToxicityPosterior:
-    """Beta posterior on P(a fill is informed), Glosten-Milgrom style.
+    """Beta-style estimate of the share of our fills that are informed (Glosten-Milgrom).
 
-    A fill is adverse if, after `horizon_ns`, the mid has moved against us by more than
-    k * sigma * sqrt(horizon). Counts forget both per fill and with wall time: without the
-    time decay a withdrawn agent gets no fills and could never lower its estimate again.
+    After `horizon_ns` each fill is marked out: adverse if the mid moved against us by more
+    than k * sigma * sqrt(horizon), favourable if it moved for us by as much. Uninformed flow
+    is roughly symmetric, so it crosses both thresholds about equally often; informed flow
+    almost only crosses the adverse one. The estimate is therefore the adverse share minus
+    the favourable share, which nets out the noise floor a one-sided count reports as
+    toxicity (about 16% of pure-noise fills at k = 1). Fills count by quantity, since
+    informed traders trade larger. Counts forget both per fill and with wall time: without
+    the time decay a withdrawn agent gets no fills and could never lower its estimate again.
     """
 
     def __init__(self, prior_a: float = 1.0, prior_b: float = 9.0, forget: float = 0.98,
-                 horizon_ns: int = 1_000_000_000, k: float = 1.0,
+                 horizon_ns: int = 2_000_000_000, k: float = 1.5,
                  time_halflife_s: float = 30.0) -> None:
         self.prior_a = prior_a
         self.prior_b = prior_b
@@ -187,34 +192,37 @@ class ToxicityPosterior:
         self.k = k
         self.time_halflife_s = time_halflife_s
         self._adverse = 0.0
-        self._benign = 0.0
+        self._favourable = 0.0
+        self._total = 0.0
         self.informed_move = 1.0
-        self._pending: deque[tuple[int, int, float]] = deque()
+        self._pending: deque[tuple[int, int, float, int]] = deque()
         self._last_ns = 0
 
-    def on_fill(self, t_ns: int, side: Side, price: int, mid: float) -> None:
-        self._pending.append((t_ns, int(side), mid))
+    def on_fill(self, t_ns: int, side: Side, price: int, mid: float, qty: int = 1) -> None:
+        self._pending.append((t_ns, int(side), mid, qty))
 
     def on_mid(self, t_ns: int, mid: float, sigma: float) -> None:
         if t_ns > self._last_ns:
             factor = 0.5 ** ((t_ns - self._last_ns) / 1e9 / self.time_halflife_s)
             self._adverse *= factor
-            self._benign *= factor
+            self._favourable *= factor
+            self._total *= factor
             self._last_ns = t_ns
         threshold = self.k * sigma * math.sqrt(self.horizon_ns / 1e9)
         while self._pending and t_ns - self._pending[0][0] >= self.horizon_ns:
-            _, side, mid_then = self._pending.popleft()
+            _, side, mid_then, qty = self._pending.popleft()
             against = -side * (mid - mid_then)
-            adverse = against > threshold
-            self._adverse = self.forget * self._adverse + (1.0 if adverse else 0.0)
-            self._benign = self.forget * self._benign + (0.0 if adverse else 1.0)
-            if adverse:
+            self._adverse = self.forget * self._adverse + (qty if against > threshold else 0.0)
+            self._favourable = (self.forget * self._favourable
+                                + (qty if against < -threshold else 0.0))
+            self._total = self.forget * self._total + qty
+            if against > threshold:
                 self.informed_move += 0.1 * (against - self.informed_move)
 
     @property
     def alpha(self) -> float:
-        a = self.prior_a + self._adverse
-        return a / (a + self.prior_b + self._benign)
+        excess = self.prior_a + self._adverse - self._favourable
+        return min(max(excess / (self.prior_a + self.prior_b + self._total), 0.0), 1.0)
 
 
 class JumpDetector:

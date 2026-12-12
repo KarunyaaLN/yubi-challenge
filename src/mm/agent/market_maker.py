@@ -98,7 +98,8 @@ class MarketMaker:
                     and abs(state.ref_mid - self._quoted_mid) >= 1.0):
                 return self._quote(state, state.ref_mid)
         elif isinstance(event, Filled) and state.ref_mid is not None:
-            self.toxicity.on_fill(state.now_ns, event.side, event.fill.price, state.ref_mid)
+            self.toxicity.on_fill(state.now_ns, event.side, event.fill.price, state.ref_mid,
+                                  event.fill.qty)
             self.intensity.record_fill(
                 state.now_ns, event.side, abs(event.fill.price - state.ref_mid)
             )
