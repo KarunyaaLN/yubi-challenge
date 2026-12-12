@@ -9,7 +9,7 @@ are in `README.md`; the write-up is `SUBMISSION.md`.
   Success: exit code 0; `out/report.html`, `out/replay.html`, `out/metrics.json` exist. About 2 minutes.
 - Without Docker (Python 3.11 or 3.12, 64-bit):
   `pip install --require-hashes -r requirements.lock && pip install --no-deps -e .`, then
-  `pytest -q` (expect `124 passed`) and `mm all --budget-s 150 --out out`.
+  `pytest -q` (expect every test to pass, 0 failed) and `mm all --budget-s 150 --out out`.
 - Reproducible numbers: `mm bench --seeds 20 --duration 60` (benchmark seeds start at 1000).
 - No network access is needed at run time; both HTML outputs are self-contained.
 - CI evidence: `.github/workflows/one-command-run.yml` (Docker, under 180 s) and
@@ -26,7 +26,8 @@ are in `README.md`; the write-up is `SUBMISSION.md`.
 ## Interactive tools
 
 `mm serve` (local dashboard at http://127.0.0.1:8000: live market stream, playground, results) and `mm stress` (PnL heatmaps over
-informed traders × latency, written to `out/stress.html`).
+informed traders × latency, written to `out/stress.html`) and `mm arena` (round-robin
+Bradley–Terry ratings of all strategies, `out/arena.html`). Inside Docker: `python -m mm serve --host 0.0.0.0`.
 
 ## Testing against your own bot
 
