@@ -105,3 +105,10 @@ def test_results_files_are_served_only_from_the_whitelist(tmp_path):
         srv.shutdown()
         srv.server_close()
 
+
+def test_bind_message_warns_when_not_local():
+    from mm.playground import bind_message
+
+    assert bind_message("127.0.0.1", 8000) == "dashboard: http://127.0.0.1:8000  (Ctrl+C to stop)"
+    msg = bind_message("0.0.0.0", 8000)
+    assert "http://127.0.0.1:8000" in msg and "warning" in msg.lower()

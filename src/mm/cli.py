@@ -114,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
     arena.add_argument("--out", type=Path, default=Path("out"))
     serve = sub.add_parser("serve", help="local playground web app (http://127.0.0.1:8000)")
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--host", default="127.0.0.1",
+                       help="interface to listen on; 0.0.0.0 is needed inside Docker (prints a warning)")
     serve.add_argument("--out", type=Path, default=Path("out"), help="where mm all / mm stress wrote their pages")
     for p in (bench, everything):
         p.add_argument("--out", type=Path, default=Path("out"))
@@ -166,10 +168,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{i:>2}  {k:14}{result['ratings'][k]:>8.0f}{rec['w']:>6}-{rec['d']}-{rec['l']}")
         print(f"arena: {write_arena(result, args.out)}")
     elif args.command == "serve":
-        from mm.playground import make_server
+        from mm.playground import bind_message, make_server
 
-        server = make_server(port=args.port, out_dir=args.out)
-        print(f"playground: http://127.0.0.1:{server.server_address[1]}  (Ctrl+C to stop)")
+        server = make_server(host=args.host, port=args.port, out_dir=args.out)
+        print(bind_message(args.host, server.server_address[1]))
         try:
             server.serve_forever()
         except KeyboardInterrupt:

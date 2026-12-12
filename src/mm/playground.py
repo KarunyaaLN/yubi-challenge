@@ -258,6 +258,19 @@ def query_to_body(query: dict) -> dict:
     return body
 
 
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+def bind_message(host: str, port: int) -> str:
+    """What `mm serve` prints: the URL, plus a warning when listening beyond this machine."""
+    shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+    msg = f"dashboard: http://{shown}:{port}  (Ctrl+C to stop)"
+    if host not in LOCAL_HOSTS:
+        msg += (f"\nwarning: listening on {host}, so other machines on the network can reach it;"
+                " it has no login. Use this only inside a container or a trusted network.")
+    return msg
+
+
 RESULT_FILES = ("report.html", "replay.html", "stress.html", "arena.html")  # the only files served from out/
 
 
