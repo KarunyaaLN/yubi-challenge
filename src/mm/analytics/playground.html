@@ -407,14 +407,14 @@
   });
 
   // ---------------- results ----------------
-  const RESULT_NAMES = { 'report.html': 'Benchmark report', 'replay.html': 'Replay', 'stress.html': 'Stress map' };
+  const RESULT_NAMES = { 'report.html': 'Benchmark report', 'replay.html': 'Replay', 'stress.html': 'Stress map', 'arena.html': 'Arena' };
   async function loadResults() {
     const nav = $('results-nav'); nav.replaceChildren();
     const have = await fetch('/api/results').then(r => r.json()).catch(() => ({}));
     const available = Object.keys(RESULT_NAMES).filter(n => have[n]);
     $('results-note').textContent = available.length
-      ? 'Pages written by mm all / mm stress into the out folder.'
-      : 'Nothing generated yet. Run "mm all" (report and replay) or "mm stress" (stress map), then come back.';
+      ? 'Pages written by mm all, mm stress and mm arena into the out folder.'
+      : 'Nothing generated yet. Run "mm all" (report and replay), "mm stress" (stress map) or "mm arena" (ratings), then come back.';
     available.forEach((name, i) => {
       const b = document.createElement('button'); b.className = 'ghost'; b.type = 'button'; b.textContent = RESULT_NAMES[name];
       b.addEventListener('click', () => { const fr = $('results-frame'); fr.hidden = false; fr.src = '/out/' + name; });

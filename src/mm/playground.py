@@ -258,7 +258,7 @@ def query_to_body(query: dict) -> dict:
     return body
 
 
-RESULT_FILES = ("report.html", "replay.html", "stress.html")  # the only files served from out/
+RESULT_FILES = ("report.html", "replay.html", "stress.html", "arena.html")  # the only files served from out/
 
 
 def make_server(host: str = "127.0.0.1", port: int = 8000, out_dir: Path = Path("out")) -> ThreadingHTTPServer:
