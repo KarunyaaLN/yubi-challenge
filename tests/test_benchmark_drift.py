@@ -17,7 +17,7 @@ def test_benchmark_does_not_drift_worse():
     current = drift_summary()
     if os.environ.get("MM_UPDATE_BASELINE") == "1":
         BASELINE.parent.mkdir(exist_ok=True)
-        BASELINE.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n")
+        BASELINE.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n", newline="\n")
     baseline = json.loads(BASELINE.read_text())
     assert current.keys() == baseline.keys()
     for key, base in baseline.items():

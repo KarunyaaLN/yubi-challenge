@@ -10,7 +10,7 @@ are in `README.md`; the write-up is `SUBMISSION.md`.
 - Without Docker (Python 3.11 or 3.12, 64-bit):
   `pip install --require-hashes -r requirements.lock && pip install --no-deps -e .`, then
   `pytest -q` (expect every test to pass, 0 failed) and `mm all --budget-s 150 --out out`.
-- Reproducible numbers: `mm bench --seeds 20 --duration 60` (benchmark seeds start at 1000).
+- Reproducible numbers: `mm bench --seeds 100 --duration 60` (about 15 min; benchmark seeds start at 1000; `--seeds 20` for a 3-min check).
 - No network access is needed at run time; both HTML outputs are self-contained.
 - CI evidence: `.github/workflows/one-command-run.yml` (Docker, under 180 s) and
   `.github/workflows/tests.yml` (Linux/macOS/Windows × Python 3.11/3.12, ruff, coverage ≥ 95%).
