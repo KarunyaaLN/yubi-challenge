@@ -22,36 +22,36 @@ CLI (`run`, `bench`, `tournament`, `all`) plus two offline pages. `replay.html`:
 ## 4. System Architecture & Technical Approach
 **Formulation (GLFT).** Fills arrive at λ(δ)=A·e^(−κδ). With inventory q in quote units, c1=ln(1+γ/κ)/γ and c2=√(σ²γ/(2Aκ)·(1+γ/κ)^(1+κ/γ)). Half-spread is c1+c2/2 around fair value shifted by −q·c2. γ is derived from the inventory budget: at the cap, the shift equals one full spread.
 
-**Adverse selection.** A fill is adverse if the mid moves against it by more than σ√τ within τ=1 s. A Beta posterior α, decaying per fill and over time, floors the half-spread at α × mean adverse move; above 0.6 only inventory-reducing quotes remain.
+**Adverse selection.** After τ=2 s a fill is adverse if the mid moved against it by more than 1.5σ√τ, favourable if as much for it. α, the size-weighted adverse minus favourable share, nets out symmetric noise and floors the half-spread at α × mean adverse move; above 0.6 only inventory-reducing quotes remain.
 
 **Components.** Fair value is microprice plus a learned order-flow-imbalance term. Order book: dict of FIFO deques plus a sorted price list (O(1) best price and cancel; adding or removing a level is O(levels)). Heap-based event clock with sequence tie-breaks gives determinism. Integer ticks and sub-ticks make accounting exact.
 
 ## 5. Invariants, Concurrency & Edge Conditions
 - Position plus all live buy quantity never exceeds the cap (mirror for sells), counting in-flight orders and unconfirmed cancels.
-- Own quotes never cross; price band, rate limit, drawdown kill switch (flatten only).
+- Own quotes never cross each other or fair value; price band, rate limit, drawdown kill switch (flatten only).
 - No over-fills, uncrossed book, zero-sum ledger, identical fill-log hash per seed.
 - Concurrency is modelled as per-participant latency in one deterministic event queue.
 - Tested adversaries: latency sniper, 90% informed flow, flash crash, thin/empty book, penny-jumping rival, random malicious strategy (Hypothesis).
 
 ## 6. Empirical Benchmarks
-`python -m mm bench --seeds 20 --duration 60`; i7-1255U, Windows 11, Python 3.11; seeds from 1000, unused in development. PnL in ticks, marked to true value.
+`python -m mm bench --seeds 100 --duration 60`; i7-1255U, Windows 11, Python 3.11; seeds from 1000, unused in development. PnL in ticks, marked to true value.
 
 **Solo, mean over six regimes**
 
 | Strategy | PnL | Max drawdown | Peak inventory | Trending PnL |
 |---|---|---|---|---|
-| Ours | 960 | 181 | 21 | 1100 |
-| No toxicity/OFI | 969 | 230 | 24 | 1014 |
-| Penny jumper | 885 | 466 | 43 | 407 |
-| Fixed spread | 849 | 472 | 42 | 237 |
+| Ours | 953 | 196 | 22 | 1074 |
+| No toxicity/OFI | 973 | 217 | 24 | 1074 |
+| Penny jumper | 888 | 466 | 44 | 387 |
+| Fixed spread | 781 | 512 | 45 | 231 |
 
-**Head-to-head, one book** (mean, 95% CI): ours −114 (−209, −19); no-toxicity −186 (−333, −39); penny −381 (−538, −225); fixed −431 (−769, −94).
+**Head-to-head, one book** (mean, 95% CI): ours −84 (−121, −48); no-toxicity −95 (−130, −60); fixed −380 (−497, −263); penny −464 (−541, −387).
 
-**Paired ablation** (identical seeds; each version alone vs fixed and penny bots): ours − no-toxicity = +69 (−78, +216), worst-5% average −1585 vs −2288. Solo: −9 (−69, +51).
+**Paired ablation** (identical seeds, each version vs fixed and penny bots): ours − no-toxicity = +32 (−2, +65), worst-5% average −694 vs −1044. Solo: −20 (−50, +10).
 
-Engine (same laptop, battery to mains power): 43–88k events/s; strategy decision latency p50 3–5 µs, p99 37–115 µs. Drawdown marked to mid, PnL to true value.
+Engine: 43–88k events/s; decision latency p50 3–5 µs, p99 37–115 µs. Drawdown marked to mid.
 
-**Honest reading:** the GLFT agents have under half the drawdown and inventory of the baselines and win head-to-head. Simple baselines earn more in calm, toxic and flash-crash solo runs. The toxicity layer cuts tail losses and wins the shared book, but its average gain is not significant on unseen seeds; α tracks the true informed share only weakly.
+**Honest reading:** the GLFT agents have under half the baselines' drawdown and inventory and lead head-to-head, ours narrowly. Baselines earn more solo except in trending and thin markets. The toxicity layer cuts tail losses against rivals; its average gain is borderline and it costs a little solo. α tracks the true informed share (rank correlation 0.35, was 0.18).
 
 ## 7. Trade-Offs & Scalability Limits
 - Python favours clarity over latency; the book and matching are the candidates for Rust.

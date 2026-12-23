@@ -89,11 +89,11 @@ performance figures, then the output paths, e.g.:
 ```text
 Tournament (8 seeds x 6 regimes, 60s each):
 strategy      mean PnL              95% CI  Sharpe/h
-glft_tox          -114           -209..-19      -2.2
-glft_plain        -186           -333..-39      -4.3
+glft_tox           -84           -121..-48      -3.2
+glft_plain         -95           -130..-60      -4.9
 ...
-ablation solo: ours - no toxicity = -9 (-69..+51), worst-5% 11 vs -199
-ablation vs_rivals: ours - no toxicity = +69 (-78..+216), worst-5% -1585 vs -2288
+ablation solo: ours - no toxicity = -20 (-50..+10), worst-5% 11 vs -2
+ablation vs_rivals: ours - no toxicity = +32 (-2..+65), worst-5% -694 vs -1044
 
 performance: {'python': '3.12.8', 'events_per_s': 85000, 'p50_us': 3, 'p99_us': 37, ...}
 report: out/report.html
@@ -101,7 +101,7 @@ replay: out/replay.html
 ```
 
 Exact numbers depend on how many seeds fit the budget; with a fixed seed count
-(`mm bench --seeds 20 --duration 60`) every number is reproducible bit for bit.
+(`mm bench --seeds 100 --duration 60`, about 15 minutes) every number is reproducible bit for bit.
 
 | Output | What it is |
 |---|---|
@@ -178,19 +178,22 @@ and risk code stay unchanged.
 
 ## Results at a glance
 
-20 unseen seeds × 6 regimes, 60 s each; PnL in ticks marked to the simulator's true value.
+100 unseen seeds × 6 regimes, 60 s each (`mm bench --seeds 100`); PnL in ticks marked to the simulator's true value.
 
 | Strategy | Solo PnL | Solo max drawdown | Peak inventory | Shared-book tournament PnL (95% CI) |
 |---|---|---|---|---|
-| **Ours: GLFT + toxicity** | 960 | **181** | **21** | **−114** (−209 to −19) |
-| GLFT without toxicity | 969 | 230 | 24 | −186 (−333 to −39) |
-| Penny jumper | 885 | 466 | 43 | −381 (−538 to −225) |
-| Fixed spread | 849 | 472 | 42 | −431 (−769 to −94) |
+| **Ours: GLFT + toxicity** | 953 | **196** | **22** | **−84** (−121 to −48) |
+| GLFT without toxicity | **973** | 217 | 24 | −95 (−130 to −60) |
+| Penny jumper | 888 | 466 | 44 | −464 (−541 to −387) |
+| Fixed spread | 781 | 512 | 45 | −380 (−497 to −263) |
 
-- Under half the drawdown and inventory of the simple bots; first in the shared-book tournament.
-- Honest limits: simple bots earn more alone in calm, toxic and flash-crash markets, and the
-  toxicity layer's average gain against rivals (+69 ticks, 95% CI −78 to +216) is not significant
-  on unseen seeds; it mainly cuts tail losses (worst-5% −1,585 vs −2,288). Details in `SUBMISSION.md`.
+- Under half the drawdown and inventory of the simple bots; first in the shared-book tournament,
+  narrowly ahead of our own variant without the toxicity layer (the intervals overlap).
+- Against rivals the toxicity layer gains +32 ticks a run (95% CI −2 to +65, borderline) and cuts
+  the worst 5% of runs from −1,044 to −694. Alone it costs 20 ticks (−50 to +10), most of it in
+  calm markets.
+- Honest limits: simple bots earn more alone in calm, volatile, toxic and flash-crash markets; ours
+  win trending and thin markets and the mean. Details in `SUBMISSION.md`.
 
 ## Architecture
 
@@ -231,9 +234,10 @@ so runs are deterministic: the same seed gives a byte-identical fill log.
 - **Quotes:** Guéant–Lehalle–Fernandez-Tapia closed form. Fill intensity `A·exp(−κ·distance)`
   and volatility are estimated online; risk aversion γ is derived from the inventory cap (at the
   cap, the inventory skew equals one full spread), not fitted to data.
-- **Adverse selection:** a Beta posterior on the share of fills that are followed by an adverse
-  move floors the half-spread at α × typical adverse move; above α = 0.6 only inventory-reducing
-  quotes remain.
+- **Adverse selection:** each fill is marked out after 2 s; α is the size-weighted share of fills
+  followed by a move of more than 1.5σ√τ against us, minus the share followed by as large a move
+  for us (uninformed flow crosses both about equally, so its noise cancels). α floors the
+  half-spread at α × typical adverse move; above α = 0.6 only inventory-reducing quotes remain.
 - **Fair value:** microprice plus an order-flow-imbalance term with an online-learned weight.
 - **Jumps:** a move larger than max(4σ, 4 ticks) in 1 s cancels all quotes for 0.5 s.
 
@@ -251,6 +255,8 @@ so runs are deterministic: the same seed gives a byte-identical fill log.
 | No lookahead: position reflects only fills already reported to the agent | `test_market_maker.py::test_position_only_reflects_fills_already_reported` |
 | Same seed, same fill log | `test_scenario.py::test_same_seed_same_hash_and_different_seed_differs` |
 | Quotes finite and ordered on cold start; skew in the right direction; spread non-decreasing in toxicity | `test_quoting.py` |
+| Inventory skew never pushes a quote through fair value (no paying up to unwind) | `test_quoting.py::test_quotes_never_cross_fair_value` (Hypothesis) |
+| A small fixed benchmark never gets worse than the committed baseline | `test_benchmark_drift.py` |
 | Hostile regimes (90% informed, flash crash, zero liquidity, rival undercutting) keep every limit | `test_adversarial.py` |
 
 Run one group: `pytest -q tests/test_risk.py`. Hypothesis runs with a fixed (derandomized) profile
@@ -294,6 +300,7 @@ already spent from its budget), `HYPOTHESIS_PROFILE` (`ci` default, or `dev`).
 - `docs/superpowers/specs/2026-12-04-adversarial-market-maker-design.md`: design and rationale.
 - `docs/superpowers/plans/2026-12-04-adversarial-market-maker.md`: implementation plan.
 - `docs/ai-audit-log.md`: every AI-introduced flaw we caught, with diagnosis and fix.
+- [`docs/DEFENCE.md`](docs/DEFENCE.md): likely technical-defence questions with short answers.
 
 ## Credits
 
