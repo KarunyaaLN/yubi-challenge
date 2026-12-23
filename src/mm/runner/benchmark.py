@@ -100,3 +100,22 @@ def paired_summary(a: list[float], b: list[float]) -> dict:
         "worst5_a": sum(sorted(a)[:tail]) / tail, "worst5_b": sum(sorted(b)[:tail]) / tail,
         "n": len(diffs),
     }
+
+
+DRIFT_PRESETS = ("calm", "toxic", "trending", "flash_crash")
+DRIFT_SEEDS = (11, 12, 13)
+
+
+def drift_summary(duration_s: float = 20.0) -> dict:
+    """A small deterministic benchmark: mean solo metrics of our two GLFT agents per regime.
+    Pinned in tests/data/benchmark_baseline.json so that CI catches a strategy regression."""
+    sweep = run_sweep(list(DRIFT_PRESETS), list(DRIFT_SEEDS), duration_s, ["glft_tox", "glft_plain"])
+    out = {}
+    for key, by_preset in sweep.table.items():
+        for preset, metrics in by_preset.items():
+            out[f"{key}/{preset}"] = {
+                "pnl_ticks": round(sum(m.pnl_ticks for m in metrics) / len(metrics), 1),
+                "max_drawdown_ticks": round(max(m.max_drawdown_ticks for m in metrics), 1),
+                "inv_max_abs": max(m.inv_max_abs for m in metrics),
+            }
+    return out

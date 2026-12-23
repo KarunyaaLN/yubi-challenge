@@ -1,0 +1,42 @@
+{
+  "glft_plain/calm": {
+    "inv_max_abs": 24,
+    "max_drawdown_ticks": 66.5,
+    "pnl_ticks": 368.8
+  },
+  "glft_plain/flash_crash": {
+    "inv_max_abs": 23,
+    "max_drawdown_ticks": 494.0,
+    "pnl_ticks": -77.2
+  },
+  "glft_plain/toxic": {
+    "inv_max_abs": 21,
+    "max_drawdown_ticks": 22.0,
+    "pnl_ticks": 227.6
+  },
+  "glft_plain/trending": {
+    "inv_max_abs": 25,
+    "max_drawdown_ticks": 121.0,
+    "pnl_ticks": 347.4
+  },
+  "glft_tox/calm": {
+    "inv_max_abs": 29,
+    "max_drawdown_ticks": 89.0,
+    "pnl_ticks": 336.2
+  },
+  "glft_tox/flash_crash": {
+    "inv_max_abs": 20,
+    "max_drawdown_ticks": 589.0,
+    "pnl_ticks": -3.5
+  },
+  "glft_tox/toxic": {
+    "inv_max_abs": 23,
+    "max_drawdown_ticks": 24.0,
+    "pnl_ticks": 222.6
+  },
+  "glft_tox/trending": {
+    "inv_max_abs": 23,
+    "max_drawdown_ticks": 78.0,
+    "pnl_ticks": 400.9
+  }
+}
